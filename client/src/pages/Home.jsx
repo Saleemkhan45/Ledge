@@ -83,7 +83,8 @@ function Story() {
           </div>
           <Link to="/about" className="btn btn-plain mt-10 self-start">Read our story</Link>
         </div>
-        <Drift className="aspect-4/5 lg:aspect-auto lg:min-h-[48rem]"><Picture name="story" sizes="(min-width: 64rem) 45vw, 100vw" /></Drift>
+        {/* Below lg the box is as wide, for its height, as the picture plus the room Drift needs to move, so nothing is cut off at the sides. */}
+        <Drift className="aspect-[77/85] lg:aspect-auto lg:min-h-[48rem]"><Picture name="story" sizes="(min-width: 64rem) 45vw, 100vw" /></Drift>
       </div>
     </section>
   );

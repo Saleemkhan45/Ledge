@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useProductsQuery } from "../services/api.js";
 import { Picture } from "./pictures.jsx";
@@ -20,34 +21,33 @@ function Card({ product, className = "" }) {
   );
 }
 
-/** One room, and everything in it that is for sale. On a phone the picture is wider than the screen, so you look around by swiping. */
+/** One room, and everything in it that is for sale. The whole picture always fits the screen; on a phone the points are smaller, and arrows under it step through the pieces. */
 export function Room({ name, start }) {
   const { picture, spots } = ROOMS[name];
   const { data } = useProductsQuery({ limit: 100 });
   const here = (data?.products || []).filter((p) => p.slug in spots);
   const [chosen, setChosen] = useState(start || Object.keys(spots)[0]);
-  const view = useRef(null);
-  const middle = spots[chosen]?.[0] ?? 50;
-  const first = useRef(middle);
-  useEffect(() => {
-    const box = view.current;
-    if (box) box.scrollLeft = (box.scrollWidth * first.current) / 100 - box.clientWidth / 2;
-  }, []);
   const product = here.find((p) => p.slug === chosen);
+  // Left to right, the order the eye reads the picture in.
+  const order = [...here].sort((a, b) => spots[a.slug][0] - spots[b.slug][0]);
+  const step = (by) => {
+    const at = order.findIndex((p) => p.slug === chosen);
+    setChosen(order[(at + by + order.length) % order.length].slug);
+  };
   return (
     <>
-      <div ref={view} className="no-bar appear overflow-x-auto overscroll-x-contain">
-        <div className="relative w-[215vw] sm:w-[150vw] lg:w-full">
-          <Picture name={picture} sizes="(min-width: 64rem) 100vw, 215vw" className="aspect-2000/1084 h-auto!" />
+      <div className="appear">
+        <div className="relative">
+          <Picture name={picture} sizes="100vw" className="aspect-2000/1084 h-auto!" />
           {here.map((p) => (
             <button
               key={p._id} type="button" onClick={() => setChosen(p.slug)} aria-pressed={p.slug === chosen} aria-label={p.name} title={p.name}
-              className="appear group/spot absolute flex size-12 -translate-1/2 items-center justify-center rounded-full"
+              className="appear group/spot absolute flex size-6 -translate-1/2 items-center justify-center rounded-full sm:size-10 lg:size-12"
               style={{ left: `${spots[p.slug][0]}%`, top: `${spots[p.slug][1]}%` }}
             >
-              {p.slug !== chosen && <span className="ping-soft absolute size-6 rounded-full border border-white" aria-hidden="true" />}
-              <span aria-hidden="true" className={`flex items-center justify-center rounded-full shadow-lift transition-all duration-300 ease-soft ${p.slug === chosen ? "size-8 bg-forest" : "size-6 bg-white group-hover/spot:size-8"}`}>
-                <span className={`size-2 rounded-full ${p.slug === chosen ? "bg-white" : "bg-ink"}`} />
+              {p.slug !== chosen && <span className="ping-soft absolute size-4 rounded-full border border-white sm:size-6" aria-hidden="true" />}
+              <span aria-hidden="true" className={`flex items-center justify-center rounded-full shadow-lift transition-all duration-300 ease-soft ${p.slug === chosen ? "size-5 bg-forest sm:size-8" : "size-4 bg-white sm:size-6 sm:group-hover/spot:size-8"}`}>
+                <span className={`size-1.5 rounded-full sm:size-2 ${p.slug === chosen ? "bg-white" : "bg-ink"}`} />
               </span>
             </button>
           ))}
@@ -55,7 +55,17 @@ export function Room({ name, start }) {
           {product && <Card key={product._id} product={product} className="absolute right-12 top-10 z-10 hidden w-84 shadow-lift lg:flex" />}
         </div>
       </div>
-      {product && <div className="wrap pt-4 lg:hidden"><Card key={product._id} product={product} className="bg-sand!" /></div>}
+      {product && (
+        <div className="wrap flex items-center gap-3 pt-4 lg:hidden">
+          <Card key={product._id} product={product} className="min-w-0 grow bg-sand!" />
+          {order.length > 1 && (
+            <div className="flex shrink-0 flex-col gap-2">
+              <button type="button" className="icon-btn border border-ink/20" onClick={() => step(-1)} aria-label="Previous piece in this room"><ArrowLeft size={20} strokeWidth={1.5} aria-hidden="true" /></button>
+              <button type="button" className="icon-btn border border-ink/20" onClick={() => step(1)} aria-label="Next piece in this room"><ArrowRight size={20} strokeWidth={1.5} aria-hidden="true" /></button>
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -67,7 +77,7 @@ export function ShopTheRoom() {
       <div className="wrap mb-10 grid items-end gap-x-10 gap-y-6 lg:mb-14 lg:grid-cols-[1.5fr_1fr]">
         <h2 id="the-room" className="max-w-[16ch] text-[clamp(2.5rem,1.4rem+4.4vw,5.4rem)]! leading-[1]!">Objects that make a house feel like home.</h2>
         <div className="lg:pb-2">
-          <p className="max-w-[40ch] text-lg text-ink-soft">Everything marked in these rooms is in the shop. <span className="lg:hidden">Swipe to look around, and tap</span><span className="max-lg:hidden">Choose</span> a point to see what it is.</p>
+          <p className="max-w-[40ch] text-lg text-ink-soft">Everything marked in these rooms is in the shop. <span className="lg:hidden">Tap a point, or use the arrows,</span><span className="max-lg:hidden">Choose a point</span> to see what it is.</p>
           <div role="group" aria-label="Room" className="mt-5 flex flex-wrap gap-x-7">
             {Object.entries(ROOMS).map(([key, { title }]) => (
               <button key={key} type="button" aria-pressed={key === name} onClick={() => setName(key)} className={`min-h-11 border-b font-display text-xl transition-colors duration-300 ${key === name ? "border-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>{title}</button>
