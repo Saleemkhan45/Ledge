@@ -12,6 +12,21 @@ setKeepAlive(waitUntil);
 const problems = findEnvProblems();
 if (problems.length) console.error(`The store can't start yet:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
 
+// Names and lengths only, never values, so the owner can fix a setting without opening the logs.
+const describe = (name) => {
+  const value = process.env[name];
+  if (!value) return `${name} is missing`;
+  if (value !== value.trim()) return `${name} starts or ends with a space`;
+  return `${name} has ${value.length} characters`;
+};
+const named = [...new Set(problems.flatMap((p) => p.match(/\b[A-Z][A-Z_]{3,}\b/g) || []))];
+const letters = (s) => s.toUpperCase().replace(/[^A-Z]/g, "");
+// Catches a name typed with a space, an "=" or a missing part, such as "MFA_ENCRYPTION".
+const lookalikes = Object.keys(process.env).filter((key) =>
+  named.some((name) => key !== name && (letters(key).includes(letters(name)) || (letters(key).length > 5 && letters(name).includes(letters(key)))))
+);
+const setupHint = `Check these settings in Vercel: ${named.map(describe).join("; ")}.${lookalikes.length ? ` Settings with similar names: ${lookalikes.map((key) => `"${key}"`).join(", ")}.` : ""}`;
+
 const refuse = (res, message) => {
   res.statusCode = 503;
   res.setHeader("Content-Type", "application/json");
@@ -23,8 +38,7 @@ let ready;
 let lastChores = 0;
 
 export default async function handler(req, res) {
-  // Names only, never values, so the owner can fix them without opening the logs.
-  if (problems.length) return refuse(res, `The store isn't set up yet. Check these settings in Vercel: ${[...new Set(problems.flatMap((p) => p.match(/\b[A-Z][A-Z_]{3,}\b/g) || []))].join(", ")}.`);
+  if (problems.length) return refuse(res, `The store isn't set up yet. ${setupHint}`);
   try {
     await (ready ??= connectDb(env.mongoUri));
   } catch (error) {
