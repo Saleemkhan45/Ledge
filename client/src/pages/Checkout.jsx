@@ -3,7 +3,7 @@ import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddressFields, emptyAddress } from "../components/AddressFields.jsx";
-import { Totals, useCartQuote } from "../components/cart.jsx";
+import { DELIVERY_NAMES, Totals, useCartQuote, workingDays } from "../components/cart.jsx";
 import { ProductImage } from "../components/products.jsx";
 import { Button, Empty, Failed, Field, Loading } from "../components/ui.jsx";
 import { useForm, useMoney, useTitle } from "../hooks/index.js";
@@ -42,7 +42,12 @@ function CheckoutForm({ user }) {
   const dispatch = useDispatch();
   const location = useLocation();
   const { data: settings } = useSettingsQuery();
-  const { items, quote, error, isCurrent, refetch } = useCartQuote();
+  const [delivery, setDelivery] = useState("standard");
+  const { items, quote, error, isCurrent, refetch } = useCartQuote(delivery);
+  // Express can be switched off while someone checks out; the price then shown is standard's, so the choice follows.
+  useEffect(() => {
+    if (quote?.delivery && isCurrent && quote.delivery !== delivery) setDelivery(quote.delivery);
+  }, [quote?.delivery, isCurrent, delivery]);
   const [create, { isLoading }] = useCreateOrderMutation();
   const [leaving, setLeaving] = useState(false);
 
@@ -60,7 +65,7 @@ function CheckoutForm({ user }) {
   }, [method, methods]);
 
   const { email, note, ...shippingAddress } = form.values;
-  const payload = JSON.stringify({ items, couponCode: quote?.coupon || undefined, email: user ? undefined : email.trim(), shippingAddress, note, paymentMethod: method, expectedTotal: quote?.total });
+  const payload = JSON.stringify({ items, couponCode: quote?.coupon || undefined, delivery, email: user ? undefined : email.trim(), shippingAddress, note, paymentMethod: method, expectedTotal: quote?.total });
   // The same order keeps the same key, so pressing the button again after a lost connection can't order twice.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const idempotencyKey = useMemo(() => crypto.randomUUID(), [payload]);
@@ -139,11 +144,18 @@ function CheckoutForm({ user }) {
           </Step>
 
           <Step n={3} id="delivery" title="Delivery">
-            <label className="choice max-w-xl">
-              <input type="radio" name="delivery" checked readOnly className="mt-1 size-4.5 shrink-0 accent-forest" />
-              <span className="grow"><span className="font-medium">Standard delivery</span><br /><span className="text-ink-soft">To your door. You can follow the parcel once it's sent.</span></span>
-              <span>{quote.shippingFee ? money(quote.shippingFee) : "Free"}</span>
-            </label>
+            <div role="radiogroup" aria-labelledby="delivery" className="grid max-w-xl gap-2.5">
+              {(quote.deliveryOptions || []).map((option) => (
+                <label key={option.id} className="choice">
+                  <input type="radio" name="delivery" value={option.id} checked={delivery === option.id} onChange={() => setDelivery(option.id)} className="mt-1 size-4.5 shrink-0 accent-forest" />
+                  <span className="grow">
+                    <span className="font-medium">{DELIVERY_NAMES[option.id]}</span><br />
+                    <span className="text-ink-soft">Usually takes {workingDays(option.minDays, option.maxDays)} once sent. You can follow the parcel on the way.</span>
+                  </span>
+                  <span>{option.fee ? money(option.fee) : "Free"}</span>
+                </label>
+              ))}
+            </div>
           </Step>
 
           <Step n={4} id="payment" title="Payment">

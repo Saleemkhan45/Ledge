@@ -41,8 +41,8 @@ export async function mergeCart(req, res) {
 }
 
 export async function quoteCart(req, res) {
-  const { items = [], couponCode } = req.valid.body;
-  const { settings: _settings, ...quote } = await orders.quote({ items, couponCode, user: req.user?._id, email: req.user?.email });
+  const { items = [], couponCode, delivery } = req.valid.body;
+  const { settings: _settings, ...quote } = await orders.quote({ items, couponCode, delivery, user: req.user?._id, email: req.user?.email });
   res.json({ success: true, quote });
 }
 

@@ -20,7 +20,7 @@ export function Orders() {
         {(data) => (
           <>
             <Table caption="Orders" rows={data.orders} empty="No orders match. Try another status or clear the filters." to={(o) => `/orders/${o._id}`} columns={[
-              { head: "Order", cell: (o) => <Lead to={`/orders/${o._id}`} title={o.orderNumber}>{formatTime(o.createdAt)}</Lead> },
+              { head: "Order", cell: (o) => <Lead to={`/orders/${o._id}`} title={o.orderNumber}>{formatTime(o.createdAt)}{o.deliveryMethod === "express" && <span className="block font-medium text-ink">Express delivery</span>}</Lead> },
               { head: "Customer", cell: (o) => <Lead title={o.shippingAddress.fullName}>{o.email}</Lead> },
               { head: "Status", cell: (o) => <Status status={o.status} /> },
               { head: "Payment", cell: (o) => <><Status status={o.paymentStatus} /><span className="mt-0.5 block text-sm text-ink-soft">{METHODS[o.paymentMethod]}</span></> },
@@ -159,7 +159,7 @@ export function Order() {
                     <Facts rows={[
                       ["Items", money(order.subtotal)],
                       order.discount > 0 && [`Discount (${order.coupon})`, `−${money(order.discount)}`],
-                      ["Delivery", order.shippingFee ? money(order.shippingFee) : "Free"],
+                      [order.deliveryMethod === "express" ? "Express delivery" : "Standard delivery", order.shippingFee ? money(order.shippingFee) : "Free"],
                       order.tax > 0 && ["Tax", money(order.tax)],
                     ]} />
                     <p className="mt-3 flex items-baseline justify-between border-t border-ink pt-3"><span>Total</span><span className="font-display text-2xl leading-none">{money(order.total)}</span></p>

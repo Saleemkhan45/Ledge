@@ -488,6 +488,30 @@ test("reports, exports, settings and the audit log", { skip }, async () => {
   await assert.rejects(AuditLog.deleteMany({}), /cannot be changed/);
 });
 
+test("delivery methods: express costs its own fee, is checked on the server, and is kept on the order", { skip }, async () => {
+  const settings = (body) => call("patch", "/admin/settings", { token: ctx.admin, body });
+  await settings({ standardMinDays: 6, standardMaxDays: 4 }).expect(422);
+  await settings({ delivery: "fast" }).expect(200); // unknown fields are ignored
+  await settings({ expressEnabled: true, expressFee: 1500, expressMinDays: 1, expressMaxDays: 2 }).expect(200);
+  assert.equal((await call("get", "/settings")).body.settings.expressEnabled, true);
+
+  const items = [{ product: ctx.mug, quantity: 1 }];
+  await call("post", "/cart/quote", { body: { items, delivery: "teleport" } }).expect(422);
+  const { quote } = (await call("post", "/cart/quote", { body: { items, delivery: "express" } }).expect(200)).body;
+  assert.deepEqual([quote.delivery, quote.shippingFee], ["express", 1500]);
+  assert.deepEqual(quote.deliveryOptions.map((o) => o.id), ["standard", "express"]);
+
+  const order = (body) => call("post", "/orders", { token: ctx.customer, body: { items, paymentMethod: "cod", shippingAddress: address, idempotencyKey: newKey(), ...body } });
+  const placed = await order({ delivery: "express", expectedTotal: quote.total }).expect(201);
+  const saved = await Order.findById(placed.body.order.id).lean();
+  assert.deepEqual([saved.deliveryMethod, saved.shippingFee, saved.deliveryDays.min, saved.deliveryDays.max], ["express", 1500, 1, 2]);
+  await order({ expectedTotal: quote.total }).expect(409); // the standard price differs, so the old total is refused
+
+  await settings({ expressEnabled: false }).expect(200);
+  await order({ delivery: "express", expectedTotal: quote.total }).expect(409); // no longer offered
+  await call("post", `/orders/${placed.body.order.id}/cancel`, { token: ctx.customer }).expect(200);
+});
+
 test("best sellers list only products that have really sold", { skip }, async () => {
   const { body } = await call("get", "/products?bestselling=true&sort=popular").expect(200);
   assert.ok(body.products.length > 0);

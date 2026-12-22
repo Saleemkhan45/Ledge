@@ -9,11 +9,20 @@ import { MovingList } from "./motion.jsx";
 import { ProductImage } from "./products.jsx";
 import { Button, Field, Quantity } from "./ui.jsx";
 
-/** The cart as the server prices it. While a change is being priced, the previous figures stay visible. */
-export function useCartQuote() {
+export const DELIVERY_NAMES = { standard: "Standard delivery", express: "Express delivery" };
+
+/** "3 to 5 working days" */
+export function workingDays(min, max) {
+  if (max === 0) return "the same day";
+  const last = `${max} working day${max === 1 ? "" : "s"}`;
+  return min === max ? last : `${min} to ${last}`;
+}
+
+/** The cart as the server prices it, for a delivery method. While a change is being priced, the previous figures stay visible. */
+export function useCartQuote(delivery = "standard") {
   const { items, couponCode } = useSelector((s) => s.cart);
   const token = useSelector((s) => Boolean(s.auth.token)); // per-customer coupon limits depend on who is asking
-  const { data, currentData, error, isFetching, refetch } = useQuoteQuery({ items, couponCode: couponCode || undefined }, { skip: !items.length, refetchOnMountOrArgChange: true });
+  const { data, currentData, error, isFetching, refetch } = useQuoteQuery({ items, couponCode: couponCode || undefined, delivery }, { skip: !items.length, refetchOnMountOrArgChange: true });
   return { items, quote: items.length ? data : null, isCurrent: Boolean(currentData) && !isFetching, error, isFetching, refetch, signedIn: token };
 }
 
@@ -22,7 +31,7 @@ export function Totals({ quote }) {
   const rows = [
     ["Subtotal", money(quote.subtotal)],
     quote.discount > 0 && [`Discount${quote.coupon ? ` (${quote.coupon})` : ""}`, `−${money(quote.discount)}`],
-    ["Delivery", quote.shippingFee ? money(quote.shippingFee) : "Free"],
+    [(quote.delivery ?? quote.deliveryMethod) === "express" ? "Express delivery" : "Delivery", quote.shippingFee ? money(quote.shippingFee) : "Free"],
     quote.tax > 0 && ["Tax", money(quote.tax)],
   ].filter(Boolean);
   return (
@@ -69,7 +78,8 @@ export function FreeDelivery({ quote }) {
   if (!from) return null;
   const spent = quote.subtotal - quote.discount;
   const missing = from - spent;
-  if (missing > 0 && !quote.shippingFee) return null;
+  const standardFee = quote.deliveryOptions?.[0]?.fee ?? quote.shippingFee;
+  if (missing > 0 && !standardFee) return null;
   return (
     <div>
       <p className="text-[0.95rem]">{missing > 0 ? `${money(missing)} away from free delivery.` : "Delivery is free for this order."}</p>

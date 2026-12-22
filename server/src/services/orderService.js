@@ -35,7 +35,7 @@ const couponUses = (code, { user, email }, session = null) =>
   }).session(session);
 
 /** Prices a cart from the database. The browser only ever supplies product IDs, quantities and a code. */
-export async function quote({ items, couponCode, user = null, email = null }) {
+export async function quote({ items, couponCode, delivery = "standard", user = null, email = null }) {
   const settings = await getSettings();
   const wanted = mergeItems(items);
   const products = await Product.find({ _id: { $in: wanted.map((i) => i.product) }, isActive: true, isArchived: false })
@@ -111,12 +111,12 @@ export async function quote({ items, couponCode, user = null, email = null }) {
     coupon: coupon?.code || null,
     couponError,
     currency: env.currency,
-    ...computeTotals({ lines, coupon, settings }),
+    ...computeTotals({ lines, coupon, settings, delivery }),
     settings,
   };
 }
 
-export async function createOrder({ user, email, items, shippingAddress, couponCode, paymentMethod, expectedTotal, idempotencyKey, note }) {
+export async function createOrder({ user, email, items, shippingAddress, couponCode, delivery = "standard", paymentMethod, expectedTotal, idempotencyKey, note }) {
   const owner = user?._id || null;
   const replay = async () => {
     const existing = await Order.findOne({ idempotencyKey });
@@ -130,8 +130,9 @@ export async function createOrder({ user, email, items, shippingAddress, couponC
   let order = await replay();
   let isNew = false;
   if (!order) {
-    const priced = await quote({ items, couponCode, user: owner, email });
+    const priced = await quote({ items, couponCode, delivery, user: owner, email });
     if (!priced.lines.length) throw new AppError(409, "Your cart is empty.", "CART_CHANGED");
+    if (priced.delivery !== delivery) throw new AppError(409, "Express delivery isn't available right now. Choose standard delivery.", "CART_CHANGED");
     if (priced.issues.length) throw new AppError(409, priced.issues[0].message, "CART_CHANGED", priced.issues);
     if (couponCode && priced.couponError) throw new AppError(409, priced.couponError, "COUPON");
     if (priced.total !== expectedTotal) {
@@ -183,6 +184,8 @@ async function placeOrder(session, { priced, owner, email, shippingAddress, paym
         subtotal: priced.subtotal,
         discount: priced.discount,
         shippingFee: priced.shippingFee,
+        deliveryMethod: priced.delivery,
+        deliveryDays: (({ minDays, maxDays }) => ({ min: minDays, max: maxDays }))(priced.deliveryOptions.find((o) => o.id === priced.delivery)),
         tax: priced.tax,
         total: priced.total,
         coupon: priced.coupon,

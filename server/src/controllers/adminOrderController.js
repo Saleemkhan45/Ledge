@@ -23,7 +23,7 @@ export async function listOrders(req, res) {
   }
   const [orders, total] = await Promise.all([
     Order.find(filter)
-      .select("orderNumber email shippingAddress.fullName items.quantity total currency status paymentStatus paymentMethod createdAt")
+      .select("orderNumber email shippingAddress.fullName items.quantity total currency status paymentStatus paymentMethod deliveryMethod createdAt")
       .sort({ createdAt: -1 })
       .skip(p.skip)
       .limit(p.limit)

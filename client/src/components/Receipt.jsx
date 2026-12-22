@@ -20,7 +20,7 @@ export function Receipt({ order }) {
   const totals = [
     ["Subtotal", order.subtotal],
     order.discount > 0 && [`Discount${order.coupon ? ` (${order.coupon})` : ""}`, -order.discount],
-    ["Delivery", order.shippingFee],
+    [order.deliveryMethod === "express" ? "Express delivery" : "Delivery", order.shippingFee],
     order.tax > 0 && ["Tax", order.tax],
   ].filter(Boolean);
   return createPortal(

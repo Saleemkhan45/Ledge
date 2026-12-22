@@ -3,7 +3,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
-import { Totals } from "../components/cart.jsx";
+import { DELIVERY_NAMES, Totals, workingDays } from "../components/cart.jsx";
 import { OrderProgress } from "../components/OrderProgress.jsx";
 import { ProductImage } from "../components/products.jsx";
 import { Receipt } from "../components/Receipt.jsx";
@@ -165,6 +165,7 @@ export default function Order() {
         <div className="self-start bg-sand p-6">
           <Totals quote={order} />
           <p className="mt-4 text-sm">{order.paymentMethod === "cod" ? "Cash on delivery" : "Paid by card"}</p>
+          <p className="mt-1 text-sm">{DELIVERY_NAMES[order.deliveryMethod || "standard"]}{order.deliveryDays?.max != null && `, usually ${workingDays(order.deliveryDays.min, order.deliveryDays.max)} once sent`}</p>
           <h2 className="mt-6 text-xl!">Delivery address</h2>
           <address className="mt-1.5 not-italic text-ink-soft">
             {order.shippingAddress.fullName}<br />{order.shippingAddress.address}<br />{order.shippingAddress.city} {order.shippingAddress.postalCode}<br />{order.shippingAddress.country}

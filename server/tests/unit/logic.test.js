@@ -18,7 +18,8 @@ const coupon = (over = {}) => ({ isActive: true, type: "percent", value: 10, min
 
 test("totals: discount comes off before tax, shipping is not taxed, and everything is a whole number", () => {
   const lines = [{ unitPrice: 1999, quantity: 3 }];
-  assert.deepEqual(computeTotals({ lines, coupon: coupon(), settings }), { subtotal: 5997, discount: 599, shippingFee: 600, tax: 445, total: 6443 });
+  const { deliveryOptions: _options, ...totals } = computeTotals({ lines, coupon: coupon(), settings });
+  assert.deepEqual(totals, { subtotal: 5997, discount: 599, shippingFee: 600, tax: 445, total: 6443, delivery: "standard" });
 });
 
 test("totals: free shipping is judged after the discount", () => {
@@ -26,6 +27,20 @@ test("totals: free shipping is judged after the discount", () => {
   assert.equal(computeTotals({ lines, settings }).shippingFee, 0);
   assert.equal(computeTotals({ lines, coupon: coupon(), settings }).shippingFee, 600);
   assert.equal(computeTotals({ lines: [], settings }).total, 0);
+});
+
+test("delivery: express has its own fee, is never free, and is offered only when switched on", () => {
+  const lines = [{ unitPrice: 8000, quantity: 1 }];
+  const days = { standardMinDays: 3, standardMaxDays: 5, expressMinDays: 1, expressMaxDays: 2, expressFee: 1500 };
+  const off = computeTotals({ lines, settings: { ...settings, ...days, expressEnabled: false }, delivery: "express" });
+  assert.equal(off.delivery, "standard", "asking for express when it is off gets standard");
+  assert.deepEqual(off.deliveryOptions.map((o) => o.id), ["standard"]);
+  const on = { ...settings, ...days, expressEnabled: true };
+  const express = computeTotals({ lines, settings: on, delivery: "express" });
+  assert.deepEqual([express.delivery, express.shippingFee, express.total], ["express", 1500, 8000 + 1500 + 660]);
+  assert.equal(computeTotals({ lines, settings: on }).shippingFee, 0, "standard is free above the threshold, express is not");
+  assert.deepEqual(express.deliveryOptions, [{ id: "standard", fee: 0, minDays: 3, maxDays: 5 }, { id: "express", fee: 1500, minDays: 1, maxDays: 2 }]);
+  assert.equal(computeTotals({ lines: [], settings: on, delivery: "express" }).shippingFee, 0);
 });
 
 test("coupons: a discount never exceeds its cap or the order", () => {

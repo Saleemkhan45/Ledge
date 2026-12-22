@@ -29,6 +29,9 @@ const orderSchema = new mongoose.Schema(
     subtotal: { type: Number, required: true },
     discount: { type: Number, default: 0 },
     shippingFee: { type: Number, default: 0 },
+    // How it is delivered, and the working days promised when it was ordered.
+    deliveryMethod: { type: String, enum: ["standard", "express"], default: "standard" },
+    deliveryDays: { min: Number, max: Number },
     tax: { type: Number, default: 0 },
     total: { type: Number, required: true },
     coupon: { type: String, default: null },

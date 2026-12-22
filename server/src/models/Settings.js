@@ -11,6 +11,14 @@ const settingsSchema = new mongoose.Schema(
     // Amounts are in paisa: Rs 300, and free from Rs 20,000. Set your own under Settings.
     shippingFee: { type: Number, default: 30_000, min: 0 },
     freeShippingThreshold: { type: Number, default: 2_000_000, min: 0 }, // 0 turns free shipping off
+    // Working days a standard parcel takes. The fee above is standard delivery's.
+    standardMinDays: { type: Number, default: 3, min: 0, max: 60 },
+    standardMaxDays: { type: Number, default: 5, min: 0, max: 60 },
+    // Faster delivery for a fee of its own, never free. Off until the store says it can deliver that fast.
+    expressEnabled: { type: Boolean, default: false },
+    expressFee: { type: Number, default: 80_000, min: 0 },
+    expressMinDays: { type: Number, default: 1, min: 0, max: 60 },
+    expressMaxDays: { type: Number, default: 2, min: 0, max: 60 },
     taxRateBps: { type: Number, default: 0, min: 0, max: 10_000 }, // 825 = 8.25%
     returnWindowDays: { type: Number, default: 30, min: 0 },
     codEnabled: { type: Boolean, default: true },
@@ -46,9 +54,9 @@ export function livePromo(promo, now = new Date()) {
   return { title, text, linkLabel, linkUrl, tone };
 }
 
-/** Unsaved defaults are returned until an admin saves settings for the first time. */
+/** Unsaved defaults fill in whatever an admin hasn't saved yet, including settings added after the last save. */
 export async function getSettings() {
-  return (await Settings.findById("store").lean()) || new Settings().toObject();
+  return { ...new Settings().toObject(), ...(await Settings.findById("store").lean()) };
 }
 
 export default Settings;

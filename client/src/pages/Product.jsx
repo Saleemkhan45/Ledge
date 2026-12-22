@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { useDispatch } from "react-redux";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { BuyBox, Promises, useVariant } from "../components/buy.jsx";
+import { workingDays } from "../components/cart.jsx";
 import { CompareButton } from "../components/CompareButton.jsx";
 import { ProductGallery } from "../components/ProductGallery.jsx";
 import { ProductGrid, ProductImage, useCartAdd } from "../components/products.jsx";
@@ -49,7 +50,9 @@ function DeliveryText() {
   if (!settings) return null;
   return (
     <div className="grid gap-3 text-ink-soft">
-      <p>Delivery costs {money(settings.shippingFee)} per order{settings.freeShippingThreshold ? `, and nothing from ${money(settings.freeShippingThreshold)}` : ""}. You can follow your order from your account or with its number.</p>
+      <p>Standard delivery usually takes {workingDays(settings.standardMinDays, settings.standardMaxDays)} once sent, and costs {money(settings.shippingFee)} per order{settings.freeShippingThreshold ? `, or nothing from ${money(settings.freeShippingThreshold)}` : ""}.</p>
+      {settings.expressEnabled && <p>Express delivery usually takes {workingDays(settings.expressMinDays, settings.expressMaxDays)} once sent, and costs {money(settings.expressFee)}. Choose it at checkout.</p>}
+      <p>You can follow your order from your account or with its number.</p>
       <p>Changed your mind? You have {settings.returnWindowDays} days after delivery to ask for a return. <Link to="/returns-policy" className="link text-ink">How returns work</Link></p>
     </div>
   );

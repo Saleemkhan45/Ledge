@@ -3,6 +3,7 @@ import { GRANTABLE_PERMISSIONS, STAFF_ROLES } from "../config/permissions.js";
 import { CATEGORY_COLORS } from "../models/Category.js";
 import { PROMO_TONES } from "../models/Settings.js";
 import { ORDER_STATUSES } from "../utils/orderStatus.js";
+import { DELIVERY_METHODS } from "../utils/pricing.js";
 
 // --- Building blocks -------------------------------------------------------
 
@@ -139,9 +140,11 @@ export const review = [
 ];
 export const stockAlert = [id, email(body("email").optional())];
 export const cart = cartItems();
-export const quote = [...cartItems(), couponCode()];
+const delivery = () => oneOf(body("delivery").optional(), "delivery", DELIVERY_METHODS);
+export const quote = [...cartItems(), couponCode(), delivery()];
 export const createOrder = [
   ...cartItems(1),
+  delivery(),
   email(body("email").optional()),
   ...address("shippingAddress."),
   couponCode(),
@@ -330,6 +333,9 @@ export const settings = [
   optionalText(body("announcement"), "Announcement", 140),
   integer(body("shippingFee").optional(), "Shipping fee"),
   integer(body("freeShippingThreshold").optional(), "Free shipping from"),
+  ...["standardMinDays", "standardMaxDays", "expressMinDays", "expressMaxDays"].map((name) => integer(body(name).optional(), "Working days", { max: 60 })),
+  boolean(body("expressEnabled").optional(), "Express delivery"),
+  integer(body("expressFee").optional(), "Express fee"),
   integer(body("taxRateBps").optional(), "Tax rate", { max: 10_000 }),
   integer(body("returnWindowDays").optional(), "Return window", { max: 365 }),
   boolean(body("codEnabled").optional(), "Cash on delivery"),

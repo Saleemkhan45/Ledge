@@ -83,6 +83,13 @@ export function sendEmail(message) {
 export const orderUrl = (order) =>
   order.user ? `${env.clientUrl}/account/orders/${order._id}` : `${env.clientUrl}/track?order=${order.orderNumber}`;
 
+/** "3 to 5 working days" */
+const workingDays = ({ min, max }) => {
+  if (max === 0) return "the same day";
+  const last = `${max} working day${max === 1 ? "" : "s"}`;
+  return min === max ? last : `${min} to ${last}`;
+};
+
 export const emails = {
   verify: (user, { token, code }) =>
     sendEmail({
@@ -153,6 +160,7 @@ export const emails = {
       lines: [
         `We've received order ${order.orderNumber}.`,
         ...order.items.map((item) => `${item.quantity} × ${item.name}${item.variantLabel ? ` (${item.variantLabel})` : ""}: ${money(item.unitPrice * item.quantity, order.currency)}`),
+        `${order.deliveryMethod === "express" ? "Express" : "Standard"} delivery: ${order.shippingFee ? money(order.shippingFee, order.currency) : "free"}${order.deliveryDays?.max != null ? `, usually ${workingDays(order.deliveryDays)} once sent` : ""}.`,
         `Total: ${money(order.total, order.currency)}${order.paymentMethod === "cod" ? ", to be paid in cash on delivery" : ", paid"}.`,
       ],
       button: { label: "View your order", url: orderUrl(order) },

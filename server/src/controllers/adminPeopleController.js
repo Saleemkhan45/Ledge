@@ -189,6 +189,11 @@ export async function updateSettings(req, res) {
     if (Boolean(promo.linkLabel) !== Boolean(promo.linkUrl)) throw problem(promo.linkLabel ? "linkUrl" : "linkLabel", "Fill in both the button text and its link, or leave both empty.");
     if (promo.startsAt && promo.endsAt && promo.endsAt < promo.startsAt) throw problem("endsAt", "The last day can't be before the first day.");
   }
+  for (const kind of ["standard", "express"]) {
+    const min = changes[`${kind}MinDays`] ?? before[`${kind}MinDays`];
+    const max = changes[`${kind}MaxDays`] ?? before[`${kind}MaxDays`];
+    if (min > max) throw new AppError(422, "The most days can't be fewer than the fewest.", "VALIDATION", [{ field: `${kind}MaxDays`, message: "The most days can't be fewer than the fewest." }]);
+  }
   const after = await Settings.findByIdAndUpdate("store", { $set: changes }, { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true }).lean();
   await audit(req, "settings.update", { entity: "Settings", entityId: "store", changes: diff(before, after, Object.keys(changes)) });
   res.json({ success: true, settings: after });

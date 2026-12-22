@@ -17,14 +17,26 @@ export function discountFor(coupon, subtotal) {
   return Math.min(discount, subtotal);
 }
 
-export function computeTotals({ lines, coupon = null, settings }) {
+export const DELIVERY_METHODS = ["standard", "express"];
+
+/** The ways an order of goods worth `goods` (after discount) can be delivered, with what each costs. */
+export function deliveryOptions(settings, goods) {
+  const freeStandard = settings.freeShippingThreshold > 0 && goods >= settings.freeShippingThreshold;
+  const options = [{ id: "standard", fee: freeStandard ? 0 : settings.shippingFee, minDays: settings.standardMinDays, maxDays: settings.standardMaxDays }];
+  if (settings.expressEnabled) options.push({ id: "express", fee: settings.expressFee, minDays: settings.expressMinDays, maxDays: settings.expressMaxDays });
+  return options;
+}
+
+/** `delivery` is the method asked for; one that isn't offered falls back to standard, and `delivery` in the result says which applied. */
+export function computeTotals({ lines, coupon = null, settings, delivery = "standard" }) {
   const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const discount = discountFor(coupon, subtotal);
   const goods = subtotal - discount;
-  const freeShipping = settings.freeShippingThreshold > 0 && goods >= settings.freeShippingThreshold;
-  const shippingFee = lines.length === 0 || freeShipping ? 0 : settings.shippingFee;
+  const options = deliveryOptions(settings, goods);
+  const chosen = options.find((o) => o.id === delivery) || options[0];
+  const shippingFee = lines.length === 0 ? 0 : chosen.fee;
   const tax = Math.round((goods * settings.taxRateBps) / 10_000);
-  return { subtotal, discount, shippingFee, tax, total: goods + shippingFee + tax };
+  return { subtotal, discount, shippingFee, tax, total: goods + shippingFee + tax, delivery: chosen.id, deliveryOptions: options };
 }
 
 /** What a customer actually paid for some of an order's items: their share after discount, plus tax. Shipping is excluded. */

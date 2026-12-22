@@ -69,6 +69,7 @@ const Group = ({ title, about, children }) => (
   </section>
 );
 
+const DAYS = ["standardMinDays", "standardMaxDays", "expressMinDays", "expressMaxDays"];
 function SettingsForm({ settings }) {
   const money = useMoney();
   const [run, busy] = useAction();
@@ -77,17 +78,24 @@ function SettingsForm({ settings }) {
     ...settings,
     "promo.isActive": promo.isActive ?? false, "promo.title": promo.title || "", "promo.text": promo.text || "", "promo.linkLabel": promo.linkLabel || "",
     "promo.linkUrl": promo.linkUrl || "", "promo.tone": promo.tone || "forest", "promo.startsAt": dayText(promo.startsAt), "promo.endsAt": dayText(promo.endsAt),
-    shippingFee: money.toText(settings.shippingFee), freeShippingThreshold: settings.freeShippingThreshold ? money.toText(settings.freeShippingThreshold) : "", taxRateBps: String(settings.taxRateBps / 100),
+    shippingFee: money.toText(settings.shippingFee), expressFee: money.toText(settings.expressFee),
+    ...Object.fromEntries(DAYS.map((name) => [name, String(settings[name] ?? "")])),
+    freeShippingThreshold: settings.freeShippingThreshold ? money.toText(settings.freeShippingThreshold) : "", taxRateBps: String(settings.taxRateBps / 100),
   });
   const submit = async (e) => {
     e.preventDefault();
     const v = form.values;
     const shippingFee = money.toMinor(v.shippingFee) ?? 0;
     const freeShippingThreshold = money.toMinor(v.freeShippingThreshold) ?? 0;
+    const expressFee = money.toMinor(v.expressFee) ?? 0;
+    const days = Object.fromEntries(DAYS.map((name) => [name, v[name] === "" ? NaN : Number(v[name])]));
     const taxRateBps = Math.round(Number(v.taxRateBps || 0) * 100);
     const errors = {};
     if (Number.isNaN(shippingFee)) errors.shippingFee = "Enter an amount.";
     if (Number.isNaN(freeShippingThreshold)) errors.freeShippingThreshold = "Enter an amount, or leave this empty.";
+    if (Number.isNaN(expressFee)) errors.expressFee = "Enter an amount.";
+    for (const name of DAYS) if (!(Number.isInteger(days[name]) && days[name] >= 0 && days[name] <= 60)) errors[name] = "Enter a whole number of days, up to 60.";
+    for (const kind of ["standard", "express"]) if (!errors[`${kind}MaxDays`] && days[`${kind}MaxDays`] < days[`${kind}MinDays`]) errors[`${kind}MaxDays`] = "This can't be fewer than the fewest days.";
     if (!(taxRateBps >= 0 && taxRateBps <= 10_000)) errors.taxRateBps = "Enter a percentage from 0 to 100.";
     if (Object.keys(errors).length) return form.showErrors(errors);
     const { storeName, supportEmail, announcement, codEnabled } = v;
@@ -95,7 +103,7 @@ function SettingsForm({ settings }) {
       isActive: v["promo.isActive"], title: v["promo.title"].trim(), text: v["promo.text"].trim(), linkLabel: v["promo.linkLabel"].trim(), linkUrl: v["promo.linkUrl"].trim(), tone: v["promo.tone"],
       startsAt: v["promo.startsAt"] ? `${v["promo.startsAt"]}T00:00:00.000Z` : null, endsAt: v["promo.endsAt"] ? `${v["promo.endsAt"]}T23:59:59.000Z` : null,
     };
-    if (await run({ url: "/admin/settings", method: "PATCH", body: { storeName, supportEmail, announcement, codEnabled, shippingFee, freeShippingThreshold, taxRateBps, returnWindowDays: Number(v.returnWindowDays), promo: banner } }, "Settings saved.", form.fail)) form.saved();
+    if (await run({ url: "/admin/settings", method: "PATCH", body: { storeName, supportEmail, announcement, codEnabled, shippingFee, freeShippingThreshold, expressEnabled: v.expressEnabled, expressFee, ...days, taxRateBps, returnWindowDays: Number(v.returnWindowDays), promo: banner } }, "Settings saved.", form.fail)) form.saved();
   };
   return (
     <form noValidate onSubmit={submit}>
@@ -123,11 +131,22 @@ function SettingsForm({ settings }) {
             <Field label="Last day" optional type="date" {...form.field("promo.endsAt")} />
           </div>
         </Group>
-        <Group title="Delivery" about="Added to the order at checkout.">
+        <Group title="Delivery" about="Customers choose at checkout. The fee is added to the order, and the working days are shown before and after they buy.">
+          <p className="font-medium">Standard delivery</p>
           <div className="grid items-start gap-5 sm:grid-cols-2">
-            <Field label={`Delivery fee (${money.currency})`} inputMode="decimal" {...form.field("shippingFee")} />
-            <Field label={`Free from (${money.currency})`} optional inputMode="decimal" {...form.field("freeShippingThreshold")} />
+            <Field label={`Fee (${money.currency})`} inputMode="decimal" {...form.field("shippingFee")} />
+            <Field label={`Free from (${money.currency})`} optional inputMode="decimal" hint="Leave empty to always charge the fee." {...form.field("freeShippingThreshold")} />
+            <Field label="Fewest working days" type="number" min="0" max="60" {...form.field("standardMinDays")} />
+            <Field label="Most working days" type="number" min="0" max="60" {...form.field("standardMaxDays")} />
           </div>
+          <Check label="Offer express delivery" hint="Turn it on only if your courier can deliver this fast. It is never free." {...form.check("expressEnabled")} />
+          {form.values.expressEnabled && (
+            <div className="grid items-start gap-5 sm:grid-cols-3">
+              <Field label={`Express fee (${money.currency})`} inputMode="decimal" {...form.field("expressFee")} />
+              <Field label="Fewest working days" type="number" min="0" max="60" {...form.field("expressMinDays")} />
+              <Field label="Most working days" type="number" min="0" max="60" {...form.field("expressMaxDays")} />
+            </div>
+          )}
         </Group>
         <Group title="Payment and returns" about="What applies to every new order.">
           <div className="grid items-start gap-5 sm:grid-cols-2">
@@ -162,8 +181,8 @@ export function SettingsPage() {
 }
 
 const AREAS = [["auth", "Sign-ins"], ["product", "Products"], ["category", "Categories"], ["inventory", "Inventory"], ["order", "Orders"], ["refund", "Refunds"], ["return", "Returns"], ["customer", "Customers"], ["subscriber", "Newsletter"], ["coupon", "Coupons"], ["staff", "Staff"], ["settings", "Settings"], ["report", "Reports"], ["notification", "Messages"], ["review", "Reviews"]];
-const AMOUNTS = ["price", "compareAtPrice", "shippingFee", "freeShippingThreshold", "minSubtotal", "maxDiscount", "amount"];
-const LABELS = { compareAtPrice: "Price before reduction", shippingFee: "Delivery fee", freeShippingThreshold: "Free delivery from", taxRateBps: "Tax", minSubtotal: "Minimum order", maxDiscount: "Largest discount", isActive: "Published or active", isFeatured: "Featured", codEnabled: "Cash on delivery", lowStockThreshold: "Low stock from", returnWindowDays: "Days to return", promo: "Home page banner" };
+const AMOUNTS = ["price", "compareAtPrice", "shippingFee", "freeShippingThreshold", "expressFee", "minSubtotal", "maxDiscount", "amount"];
+const LABELS = { compareAtPrice: "Price before reduction", shippingFee: "Standard delivery fee", expressFee: "Express delivery fee", expressEnabled: "Express delivery", standardMinDays: "Standard delivery, fewest days", standardMaxDays: "Standard delivery, most days", expressMinDays: "Express delivery, fewest days", expressMaxDays: "Express delivery, most days", freeShippingThreshold: "Free delivery from", taxRateBps: "Tax", minSubtotal: "Minimum order", maxDiscount: "Largest discount", isActive: "Published or active", isFeatured: "Featured", codEnabled: "Cash on delivery", lowStockThreshold: "Low stock from", returnWindowDays: "Days to return", promo: "Home page banner" };
 /** "storeName" -> "Store name" */
 const showField = (field) => LABELS[field] || field.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
 const showValue = (v, field, money) => (typeof v === "number" && AMOUNTS.includes(field) ? money(v) : typeof v === "number" && field === "taxRateBps" ? `${v / 100}%` : typeof v === "boolean" ? (v ? "yes" : "no") : v === null || v === "" ? "empty" : typeof v === "object" ? JSON.stringify(v) : String(v));
