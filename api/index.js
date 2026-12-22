@@ -1,4 +1,5 @@
 // Vercel runs this file for every /api request (see vercel.json). Locally, server/server.js runs the same app.
+import crypto from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import app from "../server/src/app.js";
 import { connectDb } from "../server/src/config/db.js";
@@ -38,12 +39,26 @@ const refuse = (res, message) => {
   res.end(JSON.stringify({ success: false, message }));
 };
 
+/**
+ * Short codes for each part of the address, keyed with a server secret: whoever has the settings can compare them
+ * with their own copy, and a visitor learns nothing.
+ */
+function uriFingerprint(uri) {
+  const parts = uri.match(/^(mongodb(?:\+srv)?):\/\/([^:@/]*):?([^@/]*)@([^/?]*)\/?([^?]*)\??(.*)$/);
+  if (!parts) return "unreadable";
+  const code = (text) => crypto.createHmac("sha256", env.accessSecret).update(text).digest("hex").slice(0, 6);
+  const [, scheme, user, password, host, db, options] = parts;
+  return `${scheme}, user ${code(user)}, password ${code(password)} (${password.length}), host ${code(host)}, database ${code(db)}, options ${code(options)}`;
+}
+
 /** Says what kind of problem it is, never the address or password. */
 function explainDbProblem(error) {
   const uri = process.env.MONGO_URI || "";
   if (/^\s|\s$/.test(uri) || /^["']/.test(uri)) return "MONGO_URI in Vercel starts or ends with a space or a quote mark; remove it.";
   if (error.name === "MongoParseError" || /scheme|Invalid connection string|URI/i.test(error.message)) return "MONGO_URI in Vercel isn't a valid connection string; paste it again from server/.env.";
-  if (/auth|password|credential/i.test(error.message) || error.code === 18 || error.code === 8000) return "Atlas refused the user name or password in MONGO_URI.";
+  if (/auth|password|credential/i.test(error.message) || error.code === 18 || error.code === 8000) {
+    return `Atlas refused the user name or password in MONGO_URI (${error.name}${error.code ? ` ${error.code}` : ""}). Check code: ${uriFingerprint(uri)}.`;
+  }
   if (error.name === "MongoServerSelectionError" || /timed out|ECONNREFUSED|ENOTFOUND|whitelist|IP/i.test(error.message)) {
     return "Atlas didn't let this server in. In Atlas, open Network Access and allow access from anywhere (0.0.0.0/0).";
   }
