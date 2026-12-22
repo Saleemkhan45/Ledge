@@ -52,11 +52,18 @@ export function Options({ form, product }) {
   const money = useMoney();
   const can = useCan();
   const { options, variantData, images } = form.values;
-  const setOptions = (next) => form.set("options", next);
+  const clear = () => form.setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !/^(options|variants)\b/.test(key))));
+  const setOptions = (next) => {
+    clear();
+    form.set("options", next);
+  };
   const setData = (key, change) => form.set("variantData", { ...variantData, [key]: { ...variantData[key], ...change } });
   const combos = combinations(options);
+  // The server's word on the options as a whole, such as stock that must go to zero before options are added.
+  const problem = Object.entries(form.errors).find(([key, message]) => message && /^(options|variants)\b/.test(key))?.[1];
   return (
     <div className="grid gap-5">
+      {problem && <p role="alert" tabIndex={-1} data-field-error className="rounded-ui border border-bad/40 bg-bad/5 px-4 py-3 text-sm font-medium text-bad outline-none">{problem}</p>}
       {!options.length && <p className="text-ink-soft">Sell this in more than one colour, size or finish? Add an option, and each combination gets its own SKU and stock.</p>}
       {options.map((option, i) => (
         <div key={i} className="flex flex-wrap items-start gap-3">

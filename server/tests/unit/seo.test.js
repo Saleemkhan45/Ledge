@@ -36,8 +36,9 @@ test("catalogue pages, robots.txt and the sitemap reach the server on Vercel", (
 test("robots.txt keeps private pages out and names the sitemap", async () => {
   const res = await api.get("/robots.txt").expect(200).expect("Content-Type", /text\/plain/);
   assert.equal(res.text, robotsText());
-  for (const line of ["Disallow: /admin", "Disallow: /api/", "Disallow: /checkout", "Disallow: /account", "Disallow: /returns$"]) assert.ok(res.text.includes(`${line}\n`), line);
+  for (const line of ["Disallow: /admin", "Disallow: /api/", "Disallow: /checkout", "Disallow: /account", "Disallow: /wishlist"]) assert.ok(res.text.includes(`${line}\n`), line);
   assert.ok(!res.text.includes("Disallow: /products"));
+  assert.ok(!res.text.includes("Disallow: /returns"), "the returns policy is a public page");
   assert.ok(res.text.includes("Sitemap: http://localhost:5173/sitemap.xml"));
 });
 

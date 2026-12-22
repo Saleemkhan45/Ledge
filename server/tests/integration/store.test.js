@@ -25,7 +25,7 @@ const { default: Settings } = await import("../../src/models/Settings.js");
 const { default: StockAlert } = await import("../../src/models/StockAlert.js");
 const { default: Subscriber } = await import("../../src/models/Subscriber.js");
 const { hashToken } = await import("../../src/utils/crypto.js");
-const { createEmailChange, createEmailConfirmation } = await import("../../src/services/tokenService.js");
+const { createEmailChange, createEmailConfirmation, createOneTimeToken } = await import("../../src/services/tokenService.js");
 const { sendStockAlerts } = await import("../../src/services/stockAlertService.js");
 const { setStripeClient } = await import("../../src/services/stripeService.js");
 const { findOrCreate } = await import("../../src/controllers/googleController.js");
@@ -705,6 +705,110 @@ test("changing email needs the password and a code sent to the new address; sign
   await call("post", "/account/sign-out-everywhere", { token: now }).expect(200);
   await call("get", "/auth/me", { token: now }).expect(401);
   assert.equal(await Session.countDocuments({ user: user._id, revokedAt: null }), 0);
+});
+
+test("forgotten password: the same answer for any address, a link that works once, and every old login ends", { skip }, async () => {
+  const user = await User.create({ name: "Bea", email: "bea@example.com", password: PASSWORD, isVerified: true });
+  const login = (password) => call("post", "/auth/login", { body: { email: "bea@example.com", password } });
+  const before = await login(PASSWORD).expect(200);
+  const known = await call("post", "/auth/forgot-password", { body: { email: "bea@example.com" } }).expect(200);
+  const unknown = await call("post", "/auth/forgot-password", { body: { email: "nobody@example.com" } }).expect(200);
+  assert.deepEqual(known.body, unknown.body, "it must not reveal who has an account");
+
+  const token = await createOneTimeToken(user, "reset-password");
+  await call("post", "/auth/reset-password", { body: { token, password: "short" } }).expect(422);
+  await call("post", "/auth/reset-password", { body: { token, password: "a brand new password" } }).expect(200);
+  await call("post", "/auth/reset-password", { body: { token, password: "another new password" } }).expect(400); // once only
+  await call("post", "/auth/reset-password", { body: { token: "x".repeat(64), password: "another new password" } }).expect(400);
+  await call("get", "/auth/me", { token: before.body.accessToken }).expect(401);
+  await login(PASSWORD).expect(401);
+  await login("a brand new password").expect(200);
+});
+
+test("signing out ends the login on the server, not only in the browser", { skip }, async () => {
+  const res = await call("post", "/auth/login", { body: { email: "bea@example.com", password: "a brand new password" } }).expect(200);
+  const cookie = cookieOf(res);
+  const out = () => request(app).post("/api/v1/auth/logout").set("Cookie", cookie);
+  await out().expect(403); // only from the shop or the admin themselves
+  await out().set("X-Client", "storefront").expect(200);
+  await request(app).post("/api/v1/auth/refresh").set("X-Client", "storefront").set("Cookie", cookie).expect(401);
+});
+
+test("account: profile, password change, saved addresses, wishlist and the saved cart", { skip }, async () => {
+  let token = (await call("post", "/auth/login", { body: { email: "bea@example.com", password: "a brand new password" } }).expect(200)).body.accessToken;
+  const profile = await call("patch", "/account/profile", { token, body: { name: "Bea Buyer", phone: "+92 300 1234567" } }).expect(200);
+  assert.deepEqual([profile.body.user.name, profile.body.user.phone], ["Bea Buyer", "+92 300 1234567"]);
+  await call("patch", "/account/profile", { token, body: { name: "" } }).expect(422);
+  await call("patch", "/account/profile", { token, body: { name: "Bea", role: "super_admin" } }).expect(200);
+  assert.equal((await User.findOne({ email: "bea@example.com" })).role, "customer", "only the listed fields can change");
+
+  await call("post", "/account/password", { token, body: { currentPassword: "wrong one", newPassword: "third password here" } }).expect(422);
+  const changed = await call("post", "/account/password", { token, body: { currentPassword: "a brand new password", newPassword: "third password here" } }).expect(200);
+  await call("get", "/auth/me", { token }).expect(401); // the old login ended
+  token = changed.body.accessToken; // and this device was signed in again
+  await call("get", "/auth/me", { token }).expect(200);
+
+  const home = { ...address, label: "Home" };
+  let list = (await call("post", "/account/addresses", { token, body: home }).expect(201)).body.addresses;
+  assert.equal(list[0].isDefault, true, "the first address is the default");
+  list = (await call("post", "/account/addresses", { token, body: { ...address, label: "Work", city: "Lahore", isDefault: true } }).expect(201)).body.addresses;
+  assert.deepEqual(list.map((a) => [a.label, a.isDefault]), [["Home", false], ["Work", true]], "exactly one default");
+  await call("post", "/account/addresses", { token, body: { ...address, phone: "call me" } }).expect(422);
+  const [first, work] = list;
+  list = (await call("put", `/account/addresses/${first._id}`, { token, body: { ...home, city: "Karachi" } }).expect(200)).body.addresses;
+  assert.equal(list.find((a) => a.label === "Home").city, "Karachi");
+  list = (await call("delete", `/account/addresses/${work._id}`, { token }).expect(200)).body.addresses;
+  assert.deepEqual(list.map((a) => [a.label, a.isDefault]), [["Home", true]], "removing the default chooses another");
+  await call("delete", `/account/addresses/${work._id}`, { token }).expect(404);
+  // Another customer's address can't be reached through this account.
+  await call("put", `/account/addresses/${first._id}`, { token: ctx.customer, body: home }).expect((r) => assert.ok([401, 404].includes(r.status)));
+
+  await call("put", `/account/wishlist/${ctx.mug}`, { token }).expect(200);
+  await call("put", `/account/wishlist/${ctx.mug}`, { token }).expect(200); // twice is still once
+  await call("put", "/account/wishlist/64b000000000000000000009", { token }).expect(404);
+  let wished = (await call("get", "/account/wishlist", { token }).expect(200)).body.products;
+  assert.deepEqual(wished.map((p) => p._id), [ctx.mug]);
+  await call("delete", `/account/wishlist/${ctx.mug}`, { token }).expect(200);
+  wished = (await call("get", "/account/wishlist", { token }).expect(200)).body.products;
+  assert.equal(wished.length, 0);
+
+  // A guest's cart joins the saved one when they sign in; doing it twice doesn't double anything.
+  await call("put", "/cart", { token, body: { items: [{ product: ctx.mug, quantity: 2 }] } }).expect(200);
+  const guest = { items: [{ product: ctx.mug, quantity: 1 }, { product: ctx.rare, quantity: 1 }] };
+  await call("post", "/cart/merge", { token, body: guest }).expect(200);
+  const merged = (await call("post", "/cart/merge", { token, body: guest }).expect(200)).body.items;
+  assert.deepEqual(merged.map((i) => [String(i.product), i.quantity]).sort(), [[ctx.mug, 2], [ctx.rare, 1]].sort());
+  const saved = (await call("get", "/cart", { token }).expect(200)).body.items;
+  assert.equal(saved.length, 2);
+  await call("get", "/cart").expect(401);
+});
+
+test("messages: staff can write to one customer or all of them, and the contact form reaches staff", { skip }, async () => {
+  const bea = await User.findOne({ email: "bea@example.com" });
+  const token = (await call("post", "/auth/login", { body: { email: "bea@example.com", password: "third password here" } }).expect(200)).body.accessToken;
+  await call("post", "/admin/messages", { token, body: { title: "Hi", body: "Hello" } }).expect(403); // a customer's login is no use in the admin
+  await call("post", "/admin/messages", { token: ctx.admin, body: { customer: String(bea._id), title: "Your sofa", body: "It ships tomorrow." } }).expect(201);
+  await call("post", "/admin/messages", { token: ctx.admin, body: { customer: "64b000000000000000000009", title: "x", body: "y" } }).expect(404);
+  await call("post", "/admin/messages", { token: ctx.admin, body: { title: "Winter sale", body: "20% off lamps this week." } }).expect(201);
+
+  let inbox = (await call("get", "/notifications", { token }).expect(200)).body;
+  const titles = inbox.notifications.map((n) => n.title);
+  assert.ok(titles.includes("Your sofa") && titles.includes("Winter sale"));
+  assert.ok(inbox.unread >= 2);
+  const other = (await call("get", "/notifications", { token: ctx.customer }).expect(200)).body.notifications.map((n) => n.title);
+  assert.ok(!other.includes("Your sofa"), "a message to one customer reaches only them");
+  assert.ok(other.includes("Winter sale"));
+  await call("post", "/notifications/read", { token }).expect(200);
+  inbox = (await call("get", "/notifications", { token }).expect(200)).body;
+  assert.equal(inbox.unread, 0);
+  assert.ok(inbox.notifications.every((n) => n.isRead));
+
+  await call("post", "/contact", { body: { name: "Cal", email: "cal@example.com", message: "" } }).expect(422);
+  await call("post", "/contact", { body: { name: "Cal", email: "cal@example.com", message: "Do you deliver to Multan?" } }).expect(201);
+  const staffInbox = (await call("get", "/notifications", { token: ctx.admin }).expect(200)).body.notifications;
+  assert.ok(staffInbox.some((n) => n.title === "Message from Cal" && n.body.includes("Multan")));
+  const customerInbox = (await call("get", "/notifications", { token }).expect(200)).body.notifications;
+  assert.ok(!customerInbox.some((n) => n.title === "Message from Cal"), "customers never see staff messages");
 });
 
 test("a customer can export their data and delete the account; orders keep their record", { skip }, async () => {

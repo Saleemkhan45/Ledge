@@ -107,11 +107,13 @@ export function ProductCard({ product, big = false }) {
   const { paper } = toneOf(product);
   return (
     <article className={`group relative ${big ? "flex h-full flex-col" : ""}`} onPointerEnter={(e) => e.pointerType === "mouse" && setNear(true)}>
-      <div ref={unveil} className={`unveil relative overflow-hidden ${big ? "aspect-square lg:aspect-auto lg:grow" : "aspect-4/5"}`} style={{ backgroundColor: paper }}>
+      {/* The reveal's clip-path makes this its own layer, so the whole picture sits above the name's link (which covers the card)
+          and lets clicks through to it; only the buttons take their own. */}
+      <div ref={unveil} className={`unveil pointer-events-none relative z-1 overflow-hidden ${big ? "aspect-square lg:aspect-auto lg:grow" : "aspect-4/5"}`} style={{ backgroundColor: paper }}>
         <div ref={picture} className="absolute inset-0"><ProductImage image={product.images?.[0]} name={product.name} className="transition-transform duration-1000 ease-soft group-hover:scale-[1.04]" /></div>
         {near && product.images?.[1] && <SecondPicture image={product.images[1]} />}
         <Badge product={product} className="absolute left-3 top-3" />
-        <div className="absolute inset-x-3 bottom-3 z-10 flex justify-end gap-2 transition duration-300 ease-soft pointer-fine:translate-y-2 pointer-fine:opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+        <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-10 flex justify-end gap-2 transition duration-300 ease-soft pointer-fine:translate-y-2 pointer-fine:opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
           {left > 0 && <QuickAdd product={product} add={add} choose={choose} />}
           <CompareButton id={product._id} name={product.name} className="flex size-11 shrink-0 items-center justify-center rounded-ui bg-white shadow-lift transition-colors duration-200 hover:bg-forest hover:text-white aria-pressed:bg-forest aria-pressed:text-white pointer-coarse:hidden max-sm:hidden" />
           <button type="button" onClick={() => dispatch(quickViewed(product.slug))} aria-label={`Quick view of ${product.name}`} title="Quick view" className="flex size-11 shrink-0 items-center justify-center rounded-ui bg-white shadow-lift transition-colors duration-200 hover:bg-forest hover:text-white pointer-coarse:hidden">

@@ -54,14 +54,22 @@ export function useForm(initial) {
   }, []);
   const field = (name) => ({ name, value: values[name] ?? "", error: errors[name], onChange: (e) => set(name, e.target.value) });
   const check = (name) => ({ name, checked: Boolean(values[name]), onChange: (e) => set(name, e.target.checked) });
+  /** Shows each message by its field and moves to the first. Returns false when none of them has a place on the page. */
   const showErrors = (found) => {
     setErrors(found);
-    requestAnimationFrame(() => document.querySelector('[aria-invalid="true"]')?.focus());
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        const first = document.querySelector('[aria-invalid="true"], [data-field-error]');
+        first?.focus();
+        first?.scrollIntoView({ block: "center" });
+        resolve(Boolean(first));
+      });
+    });
   };
-  const fail = (error) => {
+  const fail = async (error) => {
     const found = fieldErrors(error);
-    if (Object.keys(found).some((k) => k in values)) showErrors(found);
-    else toast.error(errorMessage(error));
+    // A message for a field that isn't shown would otherwise be lost, and the save would seem to do nothing.
+    if (!Object.keys(found).some((k) => k in values) || !(await showErrors(found))) toast.error(errorMessage(error));
   };
   const dirty = JSON.stringify(values) !== JSON.stringify(start);
   const reset = () => {

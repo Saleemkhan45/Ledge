@@ -19,8 +19,8 @@ export const DEFAULT_PICTURE = "/images/heroAfternoon.webp";
 const DEFAULT_DESCRIPTION = "Furniture, lamps, tableware and home décor, thoughtfully chosen for everyday living.";
 
 /** Pages that belong to one visitor or do nothing for a search engine. */
-export const PRIVATE_PATHS = ["/admin", "/api/", "/account", "/cart", "/checkout", "/orders", "/wishlist", "/notifications", "/profile", "/addresses", "/security",
-  "/returns$", "/compare", "/track", "/login", "/register", "/verify-email", "/forgot-password", "/reset-password", "/newsletter/"];
+export const PRIVATE_PATHS = ["/admin", "/api/", "/account", "/cart", "/checkout", "/wishlist", "/compare", "/track",
+  "/login", "/register", "/verify-email", "/forgot-password", "/reset-password", "/newsletter/"];
 const INFO_PAGES = ["/about", "/contact", "/returns-policy", "/privacy", "/terms"];
 
 const site = () => env.clientUrl.replace(/\/+$/, "");
