@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { env } from "../config/env.js";
+import AppError from "./AppError.js";
 
 export const randomToken = () => crypto.randomBytes(32).toString("base64url");
 
@@ -20,7 +21,14 @@ export function safeEqual(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-const mfaKey = () => crypto.createHash("sha256").update(env.mfaKey).digest();
+/** True when MFA_ENCRYPTION_KEY can protect two-step login secrets. */
+export const hasMfaKey = (key = env.mfaKey) => key.length >= 32 && !key.startsWith("replace_with");
+
+const mfaKey = () => {
+  // A missing key would hash to one everybody knows, so refuse instead of storing secrets under it.
+  if (!hasMfaKey()) throw new AppError(503, "Two-step login can't be set up on this server yet: the MFA_ENCRYPTION_KEY setting is missing.", "MFA_UNAVAILABLE");
+  return crypto.createHash("sha256").update(env.mfaKey).digest();
+};
 
 export function encrypt(text) {
   const iv = crypto.randomBytes(12);

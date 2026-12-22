@@ -9,7 +9,11 @@ import { inBackground, setKeepAlive } from "../server/src/utils/background.js";
 
 setKeepAlive(waitUntil);
 
-const problems = findEnvProblems();
+// The two-step login key is only needed by the admin's sign-in, which refuses on its own without it (utils/crypto.js),
+// so the shop keeps working while it is missing.
+const all = findEnvProblems();
+const problems = all.filter((p) => !p.startsWith("MFA_ENCRYPTION_KEY"));
+if (all.length > problems.length) console.error("MFA_ENCRYPTION_KEY is missing or too short: staff can't set up two-step login until it is added in Vercel.");
 if (problems.length) console.error(`The store can't start yet:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
 
 // Names and lengths only, never values, so the owner can fix a setting without opening the logs.
