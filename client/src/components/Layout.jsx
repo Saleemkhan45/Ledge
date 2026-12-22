@@ -68,8 +68,8 @@ function Footer() {
           </nav>
         ))}
       </div>
-      {/* The store's name, cut off by the edge of the page, however long it is. */}
-      <p aria-hidden="true" className="wrap -mb-[0.17em] select-none whitespace-nowrap font-display leading-[0.8] tracking-[-0.05em] text-white/12" style={{ fontSize: `min(33.5rem, ${Math.round(180 / Math.max(4, storeName.length))}vw)` }}>{storeName}</p>
+      {/* The store's name, cut off by the edge of the page, however long it is. Its letter box reaches above the letters you can see and, on wide screens, over the newsletter form, so clicks must pass through it. */}
+      <p aria-hidden="true" className="wrap pointer-events-none -mb-[0.17em] select-none whitespace-nowrap font-display leading-[0.8] tracking-[-0.05em] text-white/12" style={{ fontSize: `min(33.5rem, ${Math.round(180 / Math.max(4, storeName.length))}vw)` }}>{storeName}</p>
     </footer>
   );
 }
