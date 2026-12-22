@@ -51,7 +51,8 @@ export function Login() {
   const form = useForm({ email: "", password: "" });
 
   if (!ready) return <Shell title="Welcome back" ways><Loading label="Checking your session" /></Shell>;
-  if (user) return <Navigate to={location.state?.from || "/account"} replace />;
+  // After signing in: back to where the visitor was sent from (checkout, a saved item), otherwise the home page.
+  if (user) return <Navigate to={location.state?.from || "/"} replace />;
 
   const submit = async (e) => {
     e.preventDefault();

@@ -106,7 +106,7 @@ export function ConfirmEmail({ email, password, light, onBack }) {
     try {
       const session = await login({ email, password }).unwrap();
       toast.success("Your email address is confirmed. Welcome in.");
-      navigate(state?.from || "/account", { replace: true });
+      navigate(state?.from || "/", { replace: true });
       dispatch(signedIn(session));
       return true;
     } catch {
