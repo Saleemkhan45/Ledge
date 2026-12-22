@@ -10,6 +10,7 @@ import { stripeWebhook } from "./controllers/shopController.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { apiLimiter, rejectOperators, requestId, requestLog } from "./middleware/security.js";
 import adminRoutes from "./routes/adminRoutes.js";
+import { hasMfaKey } from "./utils/crypto.js";
 import authRoutes from "./routes/authRoutes.js";
 import shopRoutes from "./routes/shopRoutes.js";
 
@@ -38,7 +39,8 @@ app.post("/api/v1/payments/webhook", express.raw({ type: "application/json", lim
 
 app.get("/api/v1/health", (req, res) => {
   const database = mongoose.connection.readyState === 1;
-  res.status(database ? 200 : 503).json({ success: database, message: database ? "E-commerce API is running" : "The database isn't connected" });
+  // twoStepLogin says only whether staff can set up two-step login (MFA_ENCRYPTION_KEY is present), never the key.
+  res.status(database ? 200 : 503).json({ success: database, message: database ? "E-commerce API is running" : "The database isn't connected", twoStepLogin: hasMfaKey() });
 });
 
 app.use("/api", apiLimiter, express.json({ limit: "1mb" }), cookieParser(), rejectOperators);
