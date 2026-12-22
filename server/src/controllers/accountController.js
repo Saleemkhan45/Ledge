@@ -12,7 +12,8 @@ import AppError, { notFound } from "../utils/AppError.js";
 import { isStaff } from "../config/permissions.js";
 import { CARD_FIELDS, toCard } from "./catalogController.js";
 import { visibleTo } from "../services/notificationService.js";
-import { clearCookie, revokeAll, startSession } from "../services/tokenService.js";
+import { emails } from "../services/emailService.js";
+import { clearCookie, createEmailChange, emailFromChangeCode, revokeAll, startSession } from "../services/tokenService.js";
 import { publicUser } from "./authController.js";
 
 export async function updateProfile(req, res) {
@@ -32,6 +33,52 @@ export async function changePassword(req, res) {
   await user.save();
   const accessToken = await startSession(res, user, req.audience); // and signs this one back in
   res.json({ success: true, accessToken, user: publicUser(user) });
+}
+
+const wrongPassword = (field = "password") =>
+  new AppError(422, "Your password is incorrect.", "VALIDATION", [{ field, message: "Your password is incorrect." }]);
+const emailTaken = () =>
+  new AppError(422, "Another account uses this email address.", "VALIDATION", [{ field: "email", message: "Another account uses this email address." }]);
+
+/** Step one of an email change: the password proves who is asking, a code to the new address proves it's theirs. */
+export async function requestEmailChange(req, res) {
+  const { email, password } = req.valid.body;
+  if (isStaff(req.user)) throw new AppError(403, "Staff email addresses are changed by an administrator.", "FORBIDDEN");
+  const user = await User.findById(req.user._id).select("+password");
+  if (user.password && !(await user.checkPassword(password || ""))) throw wrongPassword();
+  if (email === user.email) throw new AppError(422, "This is already your email address.", "VALIDATION", [{ field: "email", message: "This is already your email address." }]);
+  if (await User.exists({ email })) throw emailTaken();
+  const code = await createEmailChange(user, email);
+  emails.changeEmail(user, email, code);
+  res.json({ success: true, message: `We sent a code to ${email}.` });
+}
+
+/** Step two: the new address takes over, every other device is signed out and the old address is told. */
+export async function confirmEmailChange(req, res) {
+  const user = await User.findById(req.user._id);
+  const email = await emailFromChangeCode(user, req.valid.body.code);
+  if (await User.exists({ email })) throw emailTaken(); // someone signed up with it in the meantime
+  const previous = user.email;
+  user.set({ email, isVerified: true });
+  await revokeAll(user);
+  try {
+    await user.save();
+  } catch (error) {
+    if (error.code === 11000) throw emailTaken();
+    throw error;
+  }
+  emails.emailChanged({ name: user.name, email: previous }, email);
+  const accessToken = await startSession(res, user, req.audience);
+  res.json({ success: true, accessToken, user: publicUser(user) });
+}
+
+/** For a lost phone or a shared computer: ends every login of this account, this one included. */
+export async function signOutEverywhere(req, res) {
+  const user = await User.findById(req.user._id);
+  await revokeAll(user);
+  await user.save();
+  clearCookie(res, req.audience);
+  res.json({ success: true });
 }
 
 // --- Addresses ---

@@ -101,6 +101,23 @@ export const emails = {
       button: { label: "Confirm email", url: `${env.clientUrl}/verify-email#${token}` },
       note: "The code and the button work for 24 hours. If you asked for more than one email, use the newest code. If you didn't create an account, ignore this email.",
     }),
+  changeEmail: (user, email, code) =>
+    sendEmail({
+      to: email,
+      subject: `${code} is your code to change your email`,
+      heading: "Confirm your new email address",
+      lines: [`${user.name}, enter this code in your account to use this address from now on.`],
+      code,
+      note: "The code works for 30 minutes. If you didn't ask for this, ignore this email and nothing changes.",
+    }),
+  emailChanged: (user, email) =>
+    sendEmail({
+      to: user.email,
+      subject: "Your email address was changed",
+      heading: "Your email address was changed",
+      lines: [`${user.name}, your account now uses ${email}. Every other device was signed out.`, "If you didn't do this, contact us straight away so we can lock the account."],
+      button: { label: "Contact us", url: `${env.clientUrl}/contact` },
+    }),
   alreadyRegistered: (user) =>
     sendEmail({
       to: user.email,

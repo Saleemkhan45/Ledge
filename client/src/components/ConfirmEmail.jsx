@@ -57,7 +57,7 @@ export function SendAgain({ label, send, children }) {
 }
 
 /** Six boxes that are really one field, so pasting, autofill and screen readers work as usual. */
-function CodeField({ value, onChange, error, ref }) {
+export function CodeField({ value, onChange, error, ref }) {
   const id = useId();
   const [focused, setFocused] = useState(false);
   return (

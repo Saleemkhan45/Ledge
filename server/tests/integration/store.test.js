@@ -25,7 +25,7 @@ const { default: Settings } = await import("../../src/models/Settings.js");
 const { default: StockAlert } = await import("../../src/models/StockAlert.js");
 const { default: Subscriber } = await import("../../src/models/Subscriber.js");
 const { hashToken } = await import("../../src/utils/crypto.js");
-const { createEmailConfirmation } = await import("../../src/services/tokenService.js");
+const { createEmailChange, createEmailConfirmation } = await import("../../src/services/tokenService.js");
 const { sendStockAlerts } = await import("../../src/services/stockAlertService.js");
 const { setStripeClient } = await import("../../src/services/stripeService.js");
 const { findOrCreate } = await import("../../src/controllers/googleController.js");
@@ -576,6 +576,37 @@ test("home page banner: shown only while on and within its dates, and links stay
   await save({ isActive: false }).expect(200);
   assert.equal(await shown(), null);
   await call("patch", "/admin/settings", { token: ctx.customer, body: { promo: { isActive: true, title: "x" } } }).expect(403);
+});
+
+test("changing email needs the password and a code sent to the new address; signing out everywhere ends every login", { skip }, async () => {
+  const user = await User.create({ name: "Grace", email: "grace@example.com", password: PASSWORD, isVerified: true });
+  const login = (email) => call("post", "/auth/login", { body: { email, password: PASSWORD } });
+  const here = (await login("grace@example.com").expect(200)).body.accessToken;
+  const phone = (await login("grace@example.com").expect(200)).body.accessToken;
+
+  const ask = (body) => call("post", "/account/email", { token: here, body });
+  await ask({ email: "grace.new@example.com", password: "not-the-password" }).expect(422);
+  await ask({ email: "Grace@example.com", password: PASSWORD }).expect(422); // already hers
+  await ask({ email: "ada@example.com", password: PASSWORD }).expect(422); // someone else's
+  await ask({ email: "grace.new@example.com", password: PASSWORD }).expect(200);
+  assert.equal((await User.findById(user._id)).email, "grace@example.com", "nothing changes before the code");
+
+  const code = await createEmailChange(user, "grace.new@example.com"); // the code from the email
+  const confirm = (digits, token = here) => call("post", "/account/email/confirm", { token, body: { code: digits } });
+  await confirm(code === "000000" ? "111111" : "000000").expect(422);
+  const done = await confirm(code).expect(200);
+  assert.deepEqual([done.body.user.email, done.body.user.isVerified], ["grace.new@example.com", true]);
+  const now = done.body.accessToken; // this device is signed back in
+  await call("get", "/auth/me", { token: here }).expect(401);
+  await confirm(code, now).expect(422); // the code works once
+  await call("get", "/auth/me", { token: phone }).expect(401); // the other device is signed out
+  await login("grace@example.com").expect(401);
+  await login("grace.new@example.com").expect(200);
+
+  await call("get", "/auth/me", { token: now }).expect(200);
+  await call("post", "/account/sign-out-everywhere", { token: now }).expect(200);
+  await call("get", "/auth/me", { token: now }).expect(401);
+  assert.equal(await Session.countDocuments({ user: user._id, revokedAt: null }), 0);
 });
 
 test("a customer can export their data and delete the account; orders keep their record", { skip }, async () => {

@@ -70,6 +70,9 @@ export const api = createApi({
     updateProfile: build.mutation({ query: (body) => ({ url: "/account/profile", method: "PATCH", body }) }),
     changePassword: build.mutation(post("/account/password")),
     deleteAccount: build.mutation(post("/account/delete")),
+    requestEmailChange: build.mutation(post("/account/email")),
+    confirmEmailChange: build.mutation(post("/account/email/confirm")),
+    signOutEverywhere: build.mutation(post("/account/sign-out-everywhere")),
     exportData: build.mutation({ query: () => "/account/export" }),
     saveAddress: build.mutation({
       query: ({ id, ...body }) => ({ url: `/account/addresses${id ? `/${id}` : ""}`, method: id ? "PUT" : "POST", body }),
@@ -97,6 +100,7 @@ export const {
   useCreateOrderMutation, useTrackOrderMutation, useOrdersQuery, useOrderQuery, useCancelOrderMutation, usePayOrderMutation,
   useReturnsQuery, useRequestReturnMutation, useReviewMutation,
   useUpdateProfileMutation, useChangePasswordMutation, useDeleteAccountMutation, useExportDataMutation,
+  useRequestEmailChangeMutation, useConfirmEmailChangeMutation, useSignOutEverywhereMutation,
   useSaveAddressMutation, useRemoveAddressMutation, useWishlistQuery, useToggleWishlistMutation,
   useNotificationsQuery, useReadNotificationsMutation, useContactMutation, useStockAlertMutation, useLazyProductsQuery,
   useSubscribeMutation, useConfirmNewsletterMutation, useUnsubscribeMutation,

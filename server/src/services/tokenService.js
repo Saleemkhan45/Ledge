@@ -153,6 +153,38 @@ export async function userFromEmailLink(token) {
   return user;
 }
 
+const EMAIL_CHANGE_TTL = 30 * 60 * 1000;
+const changeHash = (user, email, code) => hashToken(`${user._id}:${email}:${code}`);
+
+/** A code sent to the new address. Asking again cancels the earlier code. */
+export async function createEmailChange(user, email) {
+  await OneTimeToken.deleteMany({ user: user._id, purpose: "change-email" });
+  const code = randomDigits();
+  await OneTimeToken.create({
+    user: user._id,
+    purpose: "change-email",
+    email,
+    tokenHash: hashToken(randomToken()),
+    codeHash: changeHash(user, email, code),
+    expiresAt: new Date(Date.now() + EMAIL_CHANGE_TTL),
+  });
+  return code;
+}
+
+/** The new address, once the newest code sent to it is entered. A code works once, with a few tries. */
+export async function emailFromChangeCode(user, code) {
+  const row = await OneTimeToken.findOneAndUpdate(
+    { user: user._id, purpose: "change-email", attempts: { $lt: CODE_TRIES }, expiresAt: { $gt: new Date() } },
+    { $inc: { attempts: 1 } }
+  );
+  if (!row || !safeEqual(row.codeHash, changeHash(user, row.email, code))) {
+    const message = "That code doesn't work. Use the one in the newest email, or send a new code.";
+    throw new AppError(422, message, "VALIDATION", [{ field: "code", message }]);
+  }
+  await row.deleteOne();
+  return row.email;
+}
+
 /** The answer is the same for a wrong code, a used-up code and an unknown address. */
 export async function userFromEmailCode(email, code) {
   const user = await User.findOne({ email, isActive: true });

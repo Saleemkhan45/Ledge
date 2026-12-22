@@ -108,6 +108,8 @@ export const mfaVerify = [
 export const profile = [text(body("name"), "Name", { max: 80 }), optionalText(body("phone"), "Phone number", 25)];
 export const changePassword = [currentPassword(body("currentPassword")), newPassword(body("newPassword"))];
 export const deleteAccount = [body("password").optional().isString().isLength({ max: 200 })];
+export const changeEmail = [email(body("email")), body("password").optional().isString().isLength({ max: 200 })];
+export const emailChangeCode = [body("code").isString().bail().trim().matches(/^\d{6}$/).withMessage("Enter the 6 digits from the email.")];
 export const savedAddress = [...address(), optionalText(body("label"), "Label", 30), boolean(body("isDefault").optional(), "Default")];
 export const wishlistItem = [objectId(param("productId"), "Product")];
 

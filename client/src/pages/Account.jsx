@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
 import { AddressFields, emptyAddress } from "../components/AddressFields.jsx";
+import { CodeField, SendAgain } from "../components/ConfirmEmail.jsx";
 import { GridSkeleton, ProductGrid, ProductImage } from "../components/products.jsx";
 import { Dialog } from "../components/Sheet.jsx";
 import { Button, Empty, Failed, Field, formatDate, Loading, Pages, Status } from "../components/ui.jsx";
 import { useForm, useMoney, useSignOut, useTitle, useUser } from "../hooks/index.js";
 import {
-  errorMessage, useChangePasswordMutation, useDeleteAccountMutation, useExportDataMutation, useNotificationsQuery, useOrdersQuery,
-  useReadNotificationsMutation, useRemoveAddressMutation, useReturnsQuery, useSaveAddressMutation, useUpdateProfileMutation, useWishlistQuery,
+  errorMessage, useChangePasswordMutation, useConfirmEmailChangeMutation, useDeleteAccountMutation, useExportDataMutation, useNotificationsQuery,
+  useOrdersQuery, useReadNotificationsMutation, useRemoveAddressMutation, useRequestEmailChangeMutation, useReturnsQuery, useSaveAddressMutation,
+  useSignOutEverywhereMutation, useUpdateProfileMutation, useWishlistQuery,
 } from "../services/api.js";
 import { signedIn, signedOut, userPatched } from "../store/authSlice.js";
 
@@ -106,6 +108,7 @@ export function Profile() {
   const user = useUser();
   const dispatch = useDispatch();
   const [save, { isLoading }] = useUpdateProfileMutation();
+  const [changing, setChanging] = useState(false);
   const form = useForm({ name: user.name, phone: user.phone });
   const submit = async (e) => {
     e.preventDefault();
@@ -122,9 +125,87 @@ export function Profile() {
       <form onSubmit={submit} noValidate className="grid max-w-lg gap-5">
         <Field label="Name" autoComplete="name" {...form.field("name")} />
         <Field label="Phone number" optional type="tel" autoComplete="tel" {...form.field("phone")} />
-        <Field label="Email address" value={user.email} readOnly className="opacity-75" hint="Contact us to change your email address." />
         <Button type="submit" busy={isLoading} className="justify-self-start">Save profile</Button>
       </form>
+      <section className="mt-16 max-w-lg">
+        <h2 className="mb-3 text-3xl!">Email address</h2>
+        <p className="mb-5 text-ink-soft">You sign in with <strong className="font-medium text-ink wrap-anywhere">{user.email}</strong>, and order updates go there.</p>
+        <Button variant="plain" onClick={() => setChanging(true)}>Change email address</Button>
+      </section>
+      <Dialog open={changing} onClose={() => setChanging(false)} title="Change email address">
+        {changing && <ChangeEmail onDone={() => setChanging(false)} />}
+      </Dialog>
+    </div>
+  );
+}
+
+/** A code goes to the new address; the account switches only once it is entered. */
+function ChangeEmail({ onDone }) {
+  const dispatch = useDispatch();
+  const [request, { isLoading: sending }] = useRequestEmailChangeMutation();
+  const [confirm, { isLoading: confirming }] = useConfirmEmailChangeMutation();
+  const ask = useForm({ email: "", password: "" });
+  const [sentTo, setSentTo] = useState("");
+  const [code, setCode] = useState("");
+  const [problem, setProblem] = useState("");
+  const field = useRef(null);
+
+  const send = async (e) => {
+    e.preventDefault();
+    try {
+      await request(ask.values).unwrap();
+      setSentTo(ask.values.email.trim().toLowerCase());
+    } catch (error) {
+      ask.fail(error);
+    }
+  };
+  const check = async (digits) => {
+    if (confirming) return;
+    if (digits.length < 6) {
+      setProblem("Enter the 6 digits from the email.");
+      field.current?.focus();
+      return;
+    }
+    try {
+      dispatch(signedIn(await confirm({ code: digits }).unwrap()));
+      toast.success("Your email address is changed. Other devices are signed out.");
+      onDone();
+    } catch (error) {
+      setProblem(errorMessage(error));
+      setCode("");
+      field.current?.focus();
+    }
+  };
+
+  if (!sentTo) {
+    return (
+      <form onSubmit={send} noValidate className="grid gap-5">
+        <p className="text-ink-soft">We'll send a code to the new address to make sure it's yours.</p>
+        <Field label="New email address" type="email" autoComplete="email" autoFocus {...ask.field("email")} />
+        <Field label="Your password" type="password" autoComplete="current-password" hint="Leave this empty if you only sign in with Google." {...ask.field("password")} />
+        <Button type="submit" busy={sending} className="justify-self-start">Send a code</Button>
+      </form>
+    );
+  }
+  return (
+    <div>
+      <p className="mb-6">Enter the code we've sent to <strong className="font-medium wrap-anywhere">{sentTo}</strong>. It works for 30 minutes.</p>
+      <form noValidate className="grid gap-4" onSubmit={(e) => { e.preventDefault(); check(code); }}>
+        <CodeField ref={field} value={code} error={problem} onChange={(digits) => { setProblem(""); setCode(digits); if (digits.length === 6 && digits !== code) check(digits); }} />
+        <Button type="submit" busy={confirming} className="justify-self-start">Change email address</Button>
+      </form>
+      <SendAgain
+        label="Send a new code"
+        send={async () => {
+          await request(ask.values).unwrap();
+          setProblem("");
+          setCode("");
+          field.current?.focus();
+          return "A new code is on its way. Look in your spam folder too.";
+        }}
+      >
+        <button type="button" className="link inline-flex min-h-11 items-center" onClick={() => { setSentTo(""); setCode(""); setProblem(""); }}>Use another address</button>
+      </SendAgain>
     </div>
   );
 }
@@ -162,12 +243,14 @@ export function Addresses() {
   useTitle("Addresses");
   const user = useUser();
   const dispatch = useDispatch();
-  const [remove] = useRemoveAddressMutation();
+  const [remove, { isLoading: removing }] = useRemoveAddressMutation();
   const [editing, setEditing] = useState(null);
-  const onRemove = async (id) => {
+  const [removal, setRemoval] = useState(null);
+  const onRemove = async () => {
     try {
-      dispatch(userPatched({ addresses: (await remove(id).unwrap()).addresses }));
+      dispatch(userPatched({ addresses: (await remove(removal._id).unwrap()).addresses }));
       toast.success("Address removed.");
+      setRemoval(null);
     } catch (error) {
       toast.error(errorMessage(error));
     }
@@ -186,13 +269,25 @@ export function Addresses() {
             <address className="mt-2 not-italic text-ink-soft">{a.fullName}<br />{a.address}<br />{a.city} {a.postalCode}<br />{a.country}<br />{a.phone}</address>
             <div className="mt-auto flex gap-5 pt-4">
               <button type="button" className="link min-h-10" onClick={() => setEditing(a)}>Edit</button>
-              <button type="button" className="link min-h-10" onClick={() => onRemove(a._id)}>Remove</button>
+              <button type="button" className="link min-h-10" onClick={() => setRemoval(a)}>Remove</button>
             </div>
           </li>
         ))}
       </ul>
       <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} title={editing?._id ? "Edit address" : "Add an address"}>
         <AddressForm address={editing} onDone={() => setEditing(null)} />
+      </Dialog>
+      <Dialog open={Boolean(removal)} onClose={() => setRemoval(null)} title="Remove this address?">
+        {removal && (
+          <>
+            <address className="mb-6 not-italic text-ink-soft">{removal.fullName}<br />{removal.address}<br />{removal.city} {removal.postalCode}<br />{removal.country}</address>
+            {removal.isDefault && user.addresses.length > 1 && <p className="mb-6">It's your default address, so the next one in your list becomes the default.</p>}
+            <div className="flex flex-wrap gap-3">
+              <Button variant="danger" busy={removing} onClick={onRemove}>Remove address</Button>
+              <Button variant="plain" onClick={() => setRemoval(null)}>Keep it</Button>
+            </div>
+          </>
+        )}
       </Dialog>
     </div>
   );
@@ -204,6 +299,7 @@ export function Security() {
   const navigate = useNavigate();
   const [change, { isLoading }] = useChangePasswordMutation();
   const onLogout = useSignOut();
+  const [endAll, { isLoading: ending }] = useSignOutEverywhereMutation();
   const [exportData, { isLoading: exporting }] = useExportDataMutation();
   const [remove, { isLoading: removing }] = useDeleteAccountMutation();
   const [confirming, setConfirming] = useState(false);
@@ -218,6 +314,16 @@ export function Security() {
       toast.success("Password changed. Other devices are signed out.");
     } catch (error) {
       form.fail(error);
+    }
+  };
+  const onSignOutEverywhere = async () => {
+    try {
+      await endAll().unwrap();
+      navigate("/login");
+      dispatch(signedOut());
+      toast.success("You're signed out on every device.");
+    } catch (error) {
+      toast.error(errorMessage(error));
     }
   };
   const onExport = async () => {
@@ -254,7 +360,11 @@ export function Security() {
       </section>
       <section>
         <h2 className="mb-3 text-3xl!">Sign out</h2>
-        <Button variant="plain" onClick={onLogout}>Sign out</Button>
+        <p className="mb-5 text-ink-soft">Lost a phone, or signed in on a shared computer? Sign out everywhere ends every session, this one included.</p>
+        <div className="flex flex-wrap gap-3">
+          <Button variant="plain" onClick={onLogout}>Sign out here</Button>
+          <Button variant="plain" busy={ending} onClick={onSignOutEverywhere}>Sign out everywhere</Button>
+        </div>
       </section>
       <section>
         <h2 className="mb-3 text-3xl!">Your data</h2>
