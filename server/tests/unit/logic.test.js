@@ -11,6 +11,7 @@ const { csvCell, escapeHtml, minorDigits, money, slugify } = await import("../..
 const { sniffImage } = await import("../../src/middleware/upload.js");
 const { isSafeImageUrl } = await import("../../src/validators/index.js");
 const { cleanSetting, findEnvProblems, env } = await import("../../src/config/env.js");
+const { livePromo } = await import("../../src/models/Settings.js");
 
 const settings = { shippingFee: 600, freeShippingThreshold: 7500, taxRateBps: 825 };
 const coupon = (over = {}) => ({ isActive: true, type: "percent", value: 10, minSubtotal: 0, maxDiscount: null, usageLimit: null, perCustomerLimit: null, usedCount: 0, ...over });
@@ -135,4 +136,17 @@ test("production refuses weak or insecure configuration", () => {
   assert.equal(findEnvProblems({ ...good, adminMfaRequired: false }, { email: true }).length, 1);
   assert.equal(findEnvProblems({ ...good, clientUrl: "http://a.com" }, { email: true }).length, 1);
   assert.ok(findEnvProblems({ ...good, accessSecret: "short" }, { email: true }).length >= 1);
+});
+
+test("the home page banner shows only while it is on, has a headline and is within its days", () => {
+  const now = new Date("2030-06-15T12:00:00Z");
+  const promo = { isActive: true, title: "Sale", text: "", linkLabel: "", linkUrl: "", tone: "forest", startsAt: null, endsAt: null };
+  assert.equal(livePromo(promo, now).title, "Sale");
+  assert.equal(livePromo({ ...promo, isActive: false }, now), null);
+  assert.equal(livePromo({ ...promo, title: "" }, now), null);
+  assert.equal(livePromo({ ...promo, startsAt: new Date("2030-06-16T00:00:00Z") }, now), null);
+  assert.equal(livePromo({ ...promo, endsAt: new Date("2030-06-14T23:59:59Z") }, now), null);
+  assert.ok(livePromo({ ...promo, startsAt: new Date("2030-06-15T00:00:00Z"), endsAt: new Date("2030-06-15T23:59:59Z") }, now));
+  assert.equal(livePromo(undefined, now), null);
+  assert.equal("startsAt" in livePromo(promo, now), false); // only what the page needs
 });

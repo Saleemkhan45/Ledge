@@ -27,6 +27,7 @@ const PAGES = [
   ["reviews", "reviews.moderate", page(catalog, "Reviews")],
   ["customers", "customers.read", page(people, "Customers")],
   ["customers/:id", "customers.read", page(people, "Customer")],
+  ["subscribers", "customers.read", page(people, "Subscribers")],
   ["staff", "staff.manage", page(people, "Staff")],
   ["reports", "reports.read", page(system, "Reports")],
   ["settings", "settings.manage", page(system, "SettingsPage")],

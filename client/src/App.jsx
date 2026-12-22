@@ -21,6 +21,7 @@ const Track = page(() => import("./pages/Track.jsx"), "Track");
 const Order = page(() => import("./pages/Order.jsx"));
 const [Login, Register, VerifyEmail, ForgotPassword, ResetPassword] = ["Login", "Register", "VerifyEmail", "ForgotPassword", "ResetPassword"].map((n) => page(auth, n));
 const [Orders, MyReturns, Notifications, Profile, Addresses, Security, Wishlist] = ["Orders", "MyReturns", "Notifications", "Profile", "Addresses", "Security", "Wishlist"].map((n) => page(account, n));
+const [ConfirmNewsletter, Unsubscribe] = ["Confirm", "Unsubscribe"].map((n) => page(() => import("./pages/Newsletter.jsx"), n));
 const [About, Contact, Privacy, Terms, Returns, NotFound] = ["About", "Contact", "Privacy", "Terms", "Returns", "NotFound"].map((n) => page(info, n));
 
 const Lazy = () => (
@@ -74,6 +75,8 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route path="privacy" element={<Privacy />} />
         <Route path="terms" element={<Terms />} />
         <Route path="returns-policy" element={<Returns />} />
+        <Route path="newsletter/confirm" element={<ConfirmNewsletter />} />
+        <Route path="newsletter/unsubscribe" element={<Unsubscribe />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Route>

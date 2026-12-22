@@ -6,6 +6,7 @@ import Product from "../models/Product.js";
 import Return from "../models/Return.js";
 import Review from "../models/Review.js";
 import StockAlert from "../models/StockAlert.js";
+import Subscriber from "../models/Subscriber.js";
 import User from "../models/User.js";
 import AppError, { notFound } from "../utils/AppError.js";
 import { isStaff } from "../config/permissions.js";
@@ -94,12 +95,13 @@ export async function removeFromWishlist(req, res) {
 
 export async function exportData(req, res) {
   const { user } = req;
-  const [orders, returns, reviews, cart, stockAlerts] = await Promise.all([
+  const [orders, returns, reviews, cart, stockAlerts, newsletter] = await Promise.all([
     Order.find({ user: user._id }).select("-__v -payment").lean(),
     Return.find({ user: user._id }).select("-__v").lean(),
     Review.find({ user: user._id }).select("-__v").lean(),
     Cart.findOne({ user: user._id }).select("items").lean(),
     StockAlert.find({ email: user.email }).select("product createdAt -_id").lean(),
+    Subscriber.findOne({ email: user.email }).select("status confirmedAt unsubscribedAt createdAt -_id").lean(),
   ]);
   res.setHeader("Content-Disposition", 'attachment; filename="my-data.json"');
   res.json({
@@ -110,6 +112,7 @@ export async function exportData(req, res) {
     reviews,
     cart: cart?.items || [],
     stockAlerts,
+    newsletter,
   });
 }
 
@@ -142,6 +145,7 @@ export async function deleteAccount(req, res) {
     Cart.deleteOne({ user: user._id }),
     OneTimeToken.deleteMany({ user: user._id }),
     StockAlert.deleteMany({ email }),
+    Subscriber.deleteOne({ email }),
     Notification.deleteMany({ audience: "user", user: user._id }),
     Review.updateMany({ user: user._id }, { $set: { authorName: "Former customer" } }),
   ]);

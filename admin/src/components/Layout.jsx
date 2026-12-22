@@ -1,5 +1,5 @@
 import {
-  Bell, Boxes, ChartColumn, CreditCard, FileClock, FolderTree, LayoutDashboard, LogOut, Menu, Package, RotateCcw,
+  Bell, Boxes, ChartColumn, CreditCard, FileClock, FolderTree, LayoutDashboard, LogOut, Mail, Menu, Package, RotateCcw,
   Settings, ShieldCheck, ShoppingBag, Star, TicketPercent, Users, X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +27,7 @@ const GROUPS = [
   ]],
   ["People", [
     ["Customers", "/customers", Users, "customers.read"],
+    ["Newsletter", "/subscribers", Mail, "customers.read"],
     ["Reviews", "/reviews", Star, "reviews.moderate"],
     ["Staff and roles", "/staff", ShieldCheck, "staff.manage"],
   ]],

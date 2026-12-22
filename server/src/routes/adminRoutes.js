@@ -43,6 +43,8 @@ router.get("/returns", allow("returns.read"), validate(v.returnList), orders.lis
 router.get("/returns/:id", allow("returns.read"), validate(v.id), orders.getReturn);
 router.patch("/returns/:id", allow("returns.update"), validate(v.returnStatus), orders.updateReturnStatus);
 
+router.get("/subscribers", allow("customers.read"), validate(v.subscriberList), people.listSubscribers);
+router.get("/subscribers.csv", allow("customers.read"), people.exportSubscribers);
 router.get("/customers", allow("customers.read"), validate(v.userList), people.listCustomers);
 router.get("/customers/:id", allow("customers.read"), validate(v.id), people.getCustomer);
 router.patch("/customers/:id", allow("customers.update"), validate(v.updateCustomer), people.updateCustomer);

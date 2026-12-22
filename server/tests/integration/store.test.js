@@ -23,6 +23,8 @@ const { default: Notification } = await import("../../src/models/Notification.js
 const { default: Session } = await import("../../src/models/Session.js");
 const { default: Settings } = await import("../../src/models/Settings.js");
 const { default: StockAlert } = await import("../../src/models/StockAlert.js");
+const { default: Subscriber } = await import("../../src/models/Subscriber.js");
+const { hashToken } = await import("../../src/utils/crypto.js");
 const { createEmailConfirmation } = await import("../../src/services/tokenService.js");
 const { sendStockAlerts } = await import("../../src/services/stockAlertService.js");
 const { setStripeClient } = await import("../../src/services/stripeService.js");
@@ -387,6 +389,72 @@ test("reports, exports, settings and the audit log", { skip }, async () => {
   await assert.rejects(AuditLog.deleteMany({}), /cannot be changed/);
 });
 
+test("best sellers list only products that have really sold", { skip }, async () => {
+  const { body } = await call("get", "/products?bestselling=true&sort=popular").expect(200);
+  assert.ok(body.products.length > 0);
+  const sold = await Product.find({ _id: { $in: body.products.map((p) => p._id) } }).select("soldCount").lean();
+  assert.ok(sold.every((p) => p.soldCount >= 1));
+  assert.equal(body.total, await Product.countDocuments({ isActive: true, isArchived: false, soldCount: { $gte: 1 } }));
+});
+
+test("newsletter: an address counts only once its owner confirms, and unsubscribing works from the link", { skip }, async () => {
+  const signUp = () => call("post", "/newsletter", { body: { email: "Ada@Example.com" } }).expect(202);
+  const first = await signUp();
+  await call("post", "/newsletter", { body: { email: "not an email" } }).expect(422);
+  let sub = await Subscriber.findOne({ email: "ada@example.com" });
+  assert.equal(sub.status, "pending");
+  const sentAt = sub.sentAt.getTime();
+  assert.equal((await signUp()).body.message, first.body.message); // the same answer, and no second email straight away
+  assert.equal((await Subscriber.findById(sub._id)).sentAt.getTime(), sentAt);
+
+  // The emailed link carries a token whose hash is stored. Put a known one in its place.
+  await Subscriber.updateOne({ _id: sub._id }, { tokenHash: hashToken("confirm-token-0123456789") });
+  await call("post", "/newsletter/confirm", { body: { token: "wrong-token-0123456789ab" } }).expect(400);
+  await call("post", "/newsletter/confirm", { body: { token: "confirm-token-0123456789" } }).expect(200);
+  sub = await Subscriber.findById(sub._id);
+  assert.equal(sub.status, "subscribed");
+  assert.notEqual(sub.tokenHash, hashToken("confirm-token-0123456789")); // the confirmation link works once
+  await call("post", "/newsletter/confirm", { body: { token: "confirm-token-0123456789" } }).expect(400);
+  await signUp(); // already on the list: nothing changes
+  assert.equal((await Subscriber.findById(sub._id)).status, "subscribed");
+
+  await call("post", "/newsletter", { body: { email: "pending@example.com" } }).expect(202);
+  const list = await call("get", "/admin/subscribers?status=subscribed", { token: ctx.admin }).expect(200);
+  assert.deepEqual(list.body.subscribers.map((s) => s.email), ["ada@example.com"]);
+  assert.equal(list.body.counts.pending, 1);
+  const csv = await call("get", "/admin/subscribers.csv", { token: ctx.admin }).expect(200);
+  assert.match(csv.text, /"ada@example.com"/);
+  assert.doesNotMatch(csv.text, /pending@example.com/);
+  await call("get", "/admin/subscribers", { token: ctx.customer }).expect(403);
+  assert.ok(await AuditLog.exists({ action: "subscriber.export" }));
+
+  await Subscriber.updateOne({ email: "pending@example.com" }, { tokenHash: hashToken("leave-token-0123456789ab") });
+  await call("post", "/newsletter/unsubscribe", { body: { token: "leave-token-0123456789ab" } }).expect(200);
+  assert.equal((await Subscriber.findOne({ email: "pending@example.com" })).status, "unsubscribed");
+});
+
+test("home page banner: shown only while on and within its dates, and links stay inside the store", { skip }, async () => {
+  const save = (promo) => call("patch", "/admin/settings", { token: ctx.admin, body: { promo } });
+  const shown = async () => (await call("get", "/settings").expect(200)).body.settings.promo;
+  await save({ isActive: true, title: "" }).expect(422);
+  await save({ isActive: true, title: "Sale", linkLabel: "Shop", linkUrl: "https://evil.example" }).expect(422);
+  await save({ isActive: true, title: "Sale", linkLabel: "Shop", linkUrl: "//evil.example" }).expect(422);
+  await save({ isActive: true, title: "Sale", linkLabel: "Shop" }).expect(422); // a button needs a link
+  await save({ isActive: true, title: "Sale", startsAt: "2030-01-02T00:00:00.000Z", endsAt: "2030-01-01T00:00:00.000Z" }).expect(422);
+
+  await save({ isActive: true, title: "Winter sale", text: "Up to 30% off lamps.", linkLabel: "Shop the sale", linkUrl: "/products?onSale=true", tone: "sage", startsAt: null, endsAt: null }).expect(200);
+  assert.deepEqual(await shown(), { title: "Winter sale", text: "Up to 30% off lamps.", linkLabel: "Shop the sale", linkUrl: "/products?onSale=true", tone: "sage" });
+  await save({ startsAt: new Date(Date.now() + 86_400_000).toISOString() }).expect(200); // other fields are kept
+  assert.equal(await shown(), null);
+  await save({ startsAt: null, endsAt: new Date(Date.now() - 86_400_000).toISOString() }).expect(200);
+  assert.equal(await shown(), null);
+  await save({ endsAt: null }).expect(200);
+  assert.equal((await shown()).title, "Winter sale");
+  await save({ isActive: false }).expect(200);
+  assert.equal(await shown(), null);
+  await call("patch", "/admin/settings", { token: ctx.customer, body: { promo: { isActive: true, title: "x" } } }).expect(403);
+});
+
 test("a customer can export their data and delete the account; orders keep their record", { skip }, async () => {
   const exported = await call("get", "/account/export", { token: ctx.customer }).expect(200);
   assert.ok(exported.body.orders.length >= 2);
@@ -397,5 +465,6 @@ test("a customer can export their data and delete the account; orders keep their
   await remove().expect(200);
   await call("get", "/auth/me", { token: ctx.customer }).expect(401);
   assert.equal(await User.countDocuments({ email: "ada@example.com" }), 0);
+  assert.equal(await Subscriber.countDocuments({ email: "ada@example.com" }), 0); // off the newsletter too
   assert.ok(await Order.exists({ user: ctx.customerId }));
 });

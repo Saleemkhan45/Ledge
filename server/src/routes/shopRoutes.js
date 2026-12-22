@@ -1,6 +1,7 @@
 import { Router } from "express";
 import * as account from "../controllers/accountController.js";
 import * as catalog from "../controllers/catalogController.js";
+import * as newsletter from "../controllers/newsletterController.js";
 import * as shop from "../controllers/shopController.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { alertLimiter, checkoutLimiter, emailLimiter, lookupLimiter, loginLimiter } from "../middleware/security.js";
@@ -15,6 +16,9 @@ router.get("/categories", catalog.listCategories);
 router.get("/products", validate(v.productList), catalog.listProducts);
 router.get("/products/:key", validate(v.productKey), catalog.getProduct);
 router.post("/contact", emailLimiter, validate(v.contact), catalog.contact);
+router.post("/newsletter", emailLimiter, validate(v.newsletter), newsletter.subscribe);
+router.post("/newsletter/confirm", lookupLimiter, validate(v.tokenOnly), newsletter.confirm);
+router.post("/newsletter/unsubscribe", lookupLimiter, validate(v.tokenOnly), newsletter.unsubscribe);
 
 // Guests and customers
 router.post("/products/:id/stock-alert", alertLimiter, optionalAuth, validate(v.stockAlert), catalog.requestStockAlert);

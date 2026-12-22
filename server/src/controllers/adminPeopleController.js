@@ -1,16 +1,44 @@
 import AuditLog from "../models/AuditLog.js";
 import Notification from "../models/Notification.js";
 import Order from "../models/Order.js";
+import Subscriber from "../models/Subscriber.js";
 import User from "../models/User.js";
 import Settings, { getSettings } from "../models/Settings.js";
 import AppError, { notFound } from "../utils/AppError.js";
 import { GRANTABLE_PERMISSIONS, ROLE_PERMISSIONS, STAFF_ROLES } from "../config/permissions.js";
 import { env, features } from "../config/env.js";
 import { withTransaction } from "../config/db.js";
-import { escapeRegex, pageMeta, paging } from "../utils/format.js";
+import { csvCell, escapeRegex, pageMeta, paging } from "../utils/format.js";
 import { audit, diff } from "../services/auditService.js";
 import { emails } from "../services/emailService.js";
 import { createOneTimeToken, revokeAll } from "../services/tokenService.js";
+
+// --- Newsletter ---
+
+export async function listSubscribers(req, res) {
+  const { q, status, ...rest } = req.valid.query;
+  const p = paging(rest);
+  const filter = {};
+  if (status) filter.status = status;
+  if (q) filter.email = new RegExp(escapeRegex(q), "i");
+  const [subscribers, total, counts] = await Promise.all([
+    Subscriber.find(filter).select("email status confirmedAt unsubscribedAt createdAt").sort({ createdAt: -1 }).skip(p.skip).limit(p.limit).lean(),
+    Subscriber.countDocuments(filter),
+    Subscriber.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
+  ]);
+  res.json({ success: true, subscribers, counts: Object.fromEntries(counts.map((c) => [c._id, c.count])), ...pageMeta(p, total) });
+}
+
+/** Only confirmed addresses, for importing into an email service. */
+export async function exportSubscribers(req, res) {
+  await audit(req, "subscriber.export", { entity: "Subscriber", summary: "Confirmed newsletter subscribers" });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="newsletter-subscribers.csv"');
+  const row = (cells) => `${cells.map(csvCell).join(",")}\r\n`;
+  res.write(`\uFEFF${row(["Email", "Confirmed"])}`);
+  for await (const s of Subscriber.find({ status: "subscribed" }).sort({ confirmedAt: 1 }).lean().cursor()) res.write(row([s.email, s.confirmedAt?.toISOString() || ""]));
+  res.end();
+}
 
 // --- Customers ---
 
@@ -153,8 +181,16 @@ export async function readSettings(req, res) {
 
 export async function updateSettings(req, res) {
   const before = await getSettings();
-  const after = await Settings.findByIdAndUpdate("store", { $set: req.valid.body }, { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true }).lean();
-  await audit(req, "settings.update", { entity: "Settings", entityId: "store", changes: diff(before, after, Object.keys(req.valid.body)) });
+  const changes = { ...req.valid.body };
+  if (changes.promo) {
+    const promo = (changes.promo = { ...before.promo, ...changes.promo });
+    const problem = (field, message) => new AppError(422, message, "VALIDATION", [{ field: `promo.${field}`, message }]);
+    if (promo.isActive && !promo.title) throw problem("title", "Write a headline, or turn the banner off.");
+    if (Boolean(promo.linkLabel) !== Boolean(promo.linkUrl)) throw problem(promo.linkLabel ? "linkUrl" : "linkLabel", "Fill in both the button text and its link, or leave both empty.");
+    if (promo.startsAt && promo.endsAt && promo.endsAt < promo.startsAt) throw problem("endsAt", "The last day can't be before the first day.");
+  }
+  const after = await Settings.findByIdAndUpdate("store", { $set: changes }, { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true }).lean();
+  await audit(req, "settings.update", { entity: "Settings", entityId: "store", changes: diff(before, after, Object.keys(changes)) });
   res.json({ success: true, settings: after });
 }
 

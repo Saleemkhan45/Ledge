@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useSignOut, useStoreName, useUser } from "../hooks/index.js";
-import { useCategoriesQuery } from "../services/api.js";
+import { errorMessage, fieldErrors, useCategoriesQuery, useSubscribeMutation } from "../services/api.js";
 import { panelsClosed } from "../store/uiSlice.js";
 import { CartDrawer } from "./CartDrawer.jsx";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
@@ -17,6 +17,37 @@ const FOOTER = [
   ["About", [["/about", "About us"], ["/privacy", "Privacy policy"], ["/terms", "Terms of sale"]]],
 ];
 
+/** Sign-up for the newsletter. The address is only added once its owner confirms it from the email. */
+function NewsletterForm() {
+  const id = useId();
+  const [email, setEmail] = useState("");
+  const [problem, setProblem] = useState("");
+  const [subscribe, { data, isLoading }] = useSubscribeMutation();
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setProblem("Enter a valid email address.");
+    setProblem("");
+    try {
+      await subscribe({ email: email.trim() }).unwrap();
+    } catch (error) {
+      setProblem(fieldErrors(error).email || errorMessage(error));
+    }
+  };
+  if (data) return <p role="status" className="mt-8 max-w-sm text-white/85">{data.message}</p>;
+  return (
+    <form onSubmit={submit} noValidate className="mt-8 max-w-sm">
+      <label htmlFor={id} className="block text-white/85">Our newsletter: new pieces and restocks, about twice a month.</label>
+      <div className="mt-3 flex gap-2">
+        <input id={id} type="email" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value); setProblem(""); }} placeholder="Your email address"
+          aria-invalid={Boolean(problem)} aria-describedby={problem ? `${id}-problem` : undefined}
+          className="input min-h-12! min-w-0 grow border-white/40! bg-white/8! text-white! placeholder:text-white/60! focus:border-white! focus:outline-white!" />
+        <button type="submit" disabled={isLoading} className="btn btn-light min-h-12! shrink-0 px-5!">{isLoading ? "Signing up…" : "Sign up"}</button>
+      </div>
+      {problem && <p id={`${id}-problem`} className="mt-2 text-sm text-white">{problem}</p>}
+    </form>
+  );
+}
+
 function Footer() {
   const storeName = useStoreName();
   const { data: categories = [] } = useCategoriesQuery();
@@ -24,7 +55,10 @@ function Footer() {
   return (
     <footer className="on-dark overflow-hidden bg-forest text-white">
       <div className="wrap grid gap-x-8 gap-y-12 pb-20 pt-20 sm:grid-cols-2 lg:grid-cols-[1.7fr_1.4fr_1fr_1fr]">
-        <p className="max-w-sm font-display text-[2rem] leading-[1.15] tracking-tight">Good things for the shelf, the desk and the table.</p>
+        <div>
+          <p className="max-w-sm font-display text-[2rem] leading-[1.15] tracking-tight">Good things for the shelf, the desk and the table.</p>
+          <NewsletterForm />
+        </div>
         {[["Shop", shop], ...FOOTER].map(([title, links]) => (
           <nav key={title} aria-label={title}>
             <h2 className="text-xl!">{title}</h2>

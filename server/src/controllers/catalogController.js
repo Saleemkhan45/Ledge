@@ -4,7 +4,7 @@ import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import Review from "../models/Review.js";
 import StockAlert from "../models/StockAlert.js";
-import { getSettings } from "../models/Settings.js";
+import { getSettings, livePromo } from "../models/Settings.js";
 import AppError, { notFound } from "../utils/AppError.js";
 import { env, features } from "../config/env.js";
 import { escapeRegex, minorDigits, pageMeta, paging } from "../utils/format.js";
@@ -33,7 +33,7 @@ export async function searchFilter(q, base = {}, partialFields = ["name", "sku"]
 }
 
 export async function listProducts(req, res) {
-  const { ids, q, category, minPrice, maxPrice, inStock, onSale, featured, sort = "newest", ...rest } = req.valid.query;
+  const { ids, q, category, minPrice, maxPrice, inStock, onSale, featured, bestselling, sort = "newest", ...rest } = req.valid.query;
   const p = paging({ limit: ids?.length || 12, ...rest });
   const filter = { ...ON_SALE };
   if (ids) filter._id = { $in: ids };
@@ -50,6 +50,7 @@ export async function listProducts(req, res) {
   if (inStock) filter.stock = { $gt: 0 };
   if (onSale) filter.$expr = { $gt: ["$compareAtPrice", "$price"] };
   if (featured) filter.isFeatured = true;
+  if (bestselling) filter.soldCount = { $gte: 1 }; // only things people have really bought
   if (q) Object.assign(filter, await searchFilter(q, ON_SALE, ["name"]));
 
   const [products, total] = await Promise.all([
@@ -117,6 +118,7 @@ export async function publicSettings(req, res) {
       storeName: s.storeName,
       supportEmail: s.supportEmail,
       announcement: s.announcement,
+      promo: livePromo(s.promo),
       shippingFee: s.shippingFee,
       freeShippingThreshold: s.freeShippingThreshold,
       returnWindowDays: s.returnWindowDays,

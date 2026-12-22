@@ -83,6 +83,9 @@ export const api = createApi({
     notifications: build.query({ query: () => "/notifications", providesTags: ["Notifications"] }),
     readNotifications: build.mutation({ query: () => ({ url: "/notifications/read", method: "POST" }), invalidatesTags: ["Notifications"] }),
     contact: build.mutation(post("/contact")),
+    subscribe: build.mutation(post("/newsletter")),
+    confirmNewsletter: build.mutation(post("/newsletter/confirm")),
+    unsubscribe: build.mutation(post("/newsletter/unsubscribe")),
     stockAlert: build.mutation({ query: ({ id, email }) => ({ url: `/products/${id}/stock-alert`, method: "POST", body: { email } }) }),
   }),
 });
@@ -96,6 +99,7 @@ export const {
   useUpdateProfileMutation, useChangePasswordMutation, useDeleteAccountMutation, useExportDataMutation,
   useSaveAddressMutation, useRemoveAddressMutation, useWishlistQuery, useToggleWishlistMutation,
   useNotificationsQuery, useReadNotificationsMutation, useContactMutation, useStockAlertMutation, useLazyProductsQuery,
+  useSubscribeMutation, useConfirmNewsletterMutation, useUnsubscribeMutation,
 } = api;
 
 export const errorMessage = (error) =>

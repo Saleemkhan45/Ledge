@@ -3,7 +3,8 @@ import { useParams } from "react-router-dom";
 import { roleName } from "../components/Layout.jsx";
 import { Button, Check, Confirm, Dialog, Facts, Field, Filters, formatDate, Initials, Lead, Page, Pages, Panel, Ready, Status, Table, Tag } from "../components/ui.jsx";
 import { useAction, useCan, useFilters, useForm, useMoney, useUser } from "../hooks.js";
-import { useReadQuery } from "../services/api.js";
+import toast from "react-hot-toast";
+import { errorMessage, useReadQuery, useTextMutation } from "../services/api.js";
 
 export function Customers() {
   const money = useMoney();
@@ -23,6 +24,43 @@ export function Customers() {
               { head: "Ordered for", right: true, cell: (c) => money(c.spent) },
             ]} />
             <Pages data={data} one="customer" many="customers" onPage={(page) => set({ page })} />
+          </>
+        )}
+      </Ready>
+    </Page>
+  );
+}
+
+const SUBSCRIBER = { pending: ["Not confirmed yet", "ochre"], subscribed: ["Subscribed", "forest"], unsubscribed: ["Unsubscribed", "stone"] };
+
+/** People who signed up in the store's footer. Only those who confirmed by email count as subscribed. */
+export function Subscribers() {
+  const [filters, set] = useFilters();
+  const query = useReadQuery({ url: "/admin/subscribers", ...filters });
+  const [getText, { isLoading }] = useTextMutation();
+  const download = async () => {
+    try {
+      const url = URL.createObjectURL(new Blob([await getText({ url: "/admin/subscribers.csv" }).unwrap()], { type: "text/csv" }));
+      Object.assign(document.createElement("a"), { href: url, download: "newsletter-subscribers.csv" }).click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+  return (
+    <Page title="Newsletter" intro="Addresses are added only after their owner confirms from the email we send. Download the confirmed ones to send a newsletter with your email service." actions={<Button variant="plain" busy={isLoading} onClick={download}>Download subscribers (CSV)</Button>}>
+      <Filters filters={filters} set={set} search="Search by email" tabs={{ name: "status", label: "Status", options: Object.entries(SUBSCRIBER).map(([k, [name]]) => [k, name]) }} />
+      <Ready query={query}>
+        {(data) => (
+          <>
+            <p className="mb-3 text-sm text-ink-soft">{data.counts.subscribed || 0} subscribed, {data.counts.pending || 0} not confirmed yet, {data.counts.unsubscribed || 0} unsubscribed.</p>
+            <Table caption="Newsletter subscribers" rows={data.subscribers} empty="No one matches. Sign-ups from the store's footer appear here." columns={[
+              { head: "Email", cell: (s) => s.email },
+              { head: "Signed up", cell: (s) => formatDate(s.createdAt) },
+              { head: "Status", cell: (s) => <Tag tone={SUBSCRIBER[s.status][1]}>{SUBSCRIBER[s.status][0]}</Tag> },
+              { head: "Confirmed", cell: (s) => (s.confirmedAt ? formatDate(s.confirmedAt) : "") },
+            ]} />
+            <Pages data={data} one="subscriber" many="subscribers" onPage={(page) => set({ page })} />
           </>
         )}
       </Ready>

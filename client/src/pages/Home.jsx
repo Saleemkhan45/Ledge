@@ -4,11 +4,36 @@ import { Hero } from "../components/Hero.jsx";
 import { DeliveryIcon, PaymentIcon, ReturnIcon } from "../components/icons.jsx";
 import { Drift, unveil } from "../components/motion.jsx";
 import { Picture } from "../components/pictures.jsx";
-import { GridSkeleton, Mosaic, Rail } from "../components/products.jsx";
+import { GridSkeleton, Mosaic, ProductGrid, Rail } from "../components/products.jsx";
 import { ShopTheRoom } from "../components/ShopTheRoom.jsx";
 import { Failed } from "../components/ui.jsx";
 import { useMoney, useTitle } from "../hooks/index.js";
 import { useProductsQuery, useSettingsQuery } from "../services/api.js";
+
+const PROMO_TONES = {
+  forest: ["on-dark bg-forest text-white", "btn-light"],
+  sage: ["bg-tint-sage text-ink", "btn-primary"],
+  sand: ["bg-sand text-ink", "btn-primary"],
+};
+
+/** The banner set under Settings in the admin area. The server only sends it while it is on and within its dates. */
+function Promo() {
+  const { data: settings } = useSettingsQuery();
+  const promo = settings?.promo;
+  if (!promo) return null;
+  const [surface, button] = PROMO_TONES[promo.tone] || PROMO_TONES.forest;
+  return (
+    <section className={surface} aria-label="Offer">
+      <div className="wrap flex flex-wrap items-end justify-between gap-x-12 gap-y-6 py-12 lg:py-16">
+        <div className="max-w-3xl">
+          <h2>{promo.title}</h2>
+          {promo.text && <p className="mt-3 max-w-prose text-lg opacity-85">{promo.text}</p>}
+        </div>
+        {promo.linkUrl && <Link to={promo.linkUrl} className={`btn ${button} shrink-0`}>{promo.linkLabel}</Link>}
+      </div>
+    </section>
+  );
+}
 
 function NewArrivals() {
   const { data, error, isLoading, refetch } = useProductsQuery({ sort: "newest", limit: 5 });
@@ -20,6 +45,21 @@ function NewArrivals() {
         <Link to="/products?sort=newest" className="link inline-flex min-h-11 items-center">See everything new</Link>
       </div>
       {error ? <Failed error={error} retry={refetch} /> : isLoading ? <GridSkeleton count={4} /> : <Mosaic products={data.products} />}
+    </section>
+  );
+}
+
+/** The most bought products, from real orders. Hidden until enough have sold to fill a row. */
+function BestSellers() {
+  const { data } = useProductsQuery({ bestselling: true, sort: "popular", limit: 4 });
+  if (!data || data.products.length < 4) return null;
+  return (
+    <section className="wrap pt-24 lg:pt-36">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-3 sm:mb-12">
+        <h2>What people buy most</h2>
+        <Link to="/products?sort=popular" className="link inline-flex min-h-11 items-center">See all best sellers</Link>
+      </div>
+      <ProductGrid products={data.products} />
     </section>
   );
 }
@@ -83,8 +123,10 @@ export default function Home() {
   return (
     <>
       <Hero />
+      <Promo />
       <Departments />
       <NewArrivals />
+      <BestSellers />
       <ShopTheRoom />
       <Picks />
       <Story />

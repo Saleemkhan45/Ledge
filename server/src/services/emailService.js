@@ -42,14 +42,14 @@ async function deliver({ to, subject, heading, lines, code, button, note }) {
     return;
   }
 
-  const html = `<div style="background:#f8f7f3;padding:32px 16px"><div style="max-width:520px;margin:0 auto;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;line-height:1.6;color:#171717">
+  const html = `<div style="background:#f7f6f2;padding:32px 16px"><div style="max-width:520px;margin:0 auto;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;line-height:1.6;color:#171916">
 <p style="margin:0 0 24px;font-family:Georgia,serif;font-size:24px">${escapeHtml(storeName)}</p>
-<div style="background:#ffffff;border:1px solid #e7e4dc;border-radius:3px;padding:32px 28px">
+<div style="background:#fdfcf9;border:1px solid #e0ddd5;border-radius:3px;padding:32px 28px">
 <h1 style="margin:0 0 16px;font-family:Georgia,serif;font-weight:400;font-size:28px;line-height:1.2">${escapeHtml(heading)}</h1>
 ${lines.map((line) => `<p style="margin:0 0 12px">${escapeHtml(line)}</p>`).join("\n")}
-${code ? `<p style="margin:24px 0;padding:18px 12px;background:#eeece6;border-radius:3px;text-align:center;font-family:Consolas,Menlo,monospace;font-size:34px;line-height:1.2;letter-spacing:8px;text-indent:8px">${escapeHtml(code)}</p>` : ""}
-${button ? `<p style="margin:28px 0 0"><a href="${escapeHtml(button.url)}" style="display:inline-block;background:#314b3c;color:#ffffff;padding:14px 24px;border-radius:3px;text-decoration:none;font-weight:500">${escapeHtml(button.label)}</a></p>` : ""}
-${note ? `<p style="margin:28px 0 0;font-size:14px;color:#5f5b54">${escapeHtml(note)}</p>` : ""}
+${code ? `<p style="margin:24px 0;padding:18px 12px;background:#e9e5da;border-radius:3px;text-align:center;font-family:Consolas,Menlo,monospace;font-size:34px;line-height:1.2;letter-spacing:8px;text-indent:8px">${escapeHtml(code)}</p>` : ""}
+${button ? `<p style="margin:28px 0 0"><a href="${escapeHtml(button.url)}" style="display:inline-block;background:#294c3b;color:#ffffff;padding:14px 24px;border-radius:3px;text-decoration:none;font-weight:500">${escapeHtml(button.label)}</a></p>` : ""}
+${note ? `<p style="margin:28px 0 0;font-size:14px;color:#66635c">${escapeHtml(note)}</p>` : ""}
 </div></div></div>`;
 
   // The ID keeps Gmail from stacking similar emails into one conversation, where it hides the repeated parts, buttons included.
@@ -126,6 +126,24 @@ export const emails = {
       lines: [`You asked us to tell you when it can be ordered again. It costs ${money(product.price)}.`],
       button: { label: "See it in the store", url: `${env.clientUrl}/products/${product.slug}` },
       note: "We can't hold one for you, so it may sell out again. This is the only email we send for this request.",
+    }),
+  confirmNewsletter: (to, token) =>
+    sendEmail({
+      to,
+      subject: "Confirm your newsletter sign-up",
+      heading: "One more step",
+      lines: ["Press the button to start getting our newsletter: new pieces, restocks and the occasional sale, about twice a month."],
+      button: { label: "Confirm sign-up", url: `${env.clientUrl}/newsletter/confirm#${token}` },
+      note: "The button works for 7 days. If you didn't sign up, ignore this email and you won't hear from us.",
+    }),
+  newsletterWelcome: (to, token) =>
+    sendEmail({
+      to,
+      subject: "You're on the list",
+      heading: "You're on the list",
+      lines: ["Thanks for signing up. You'll hear from us when there's something worth telling you, about twice a month."],
+      button: { label: "See what's new", url: `${env.clientUrl}/products?sort=newest` },
+      note: `To stop getting the newsletter, open ${env.clientUrl}/newsletter/unsubscribe#${token}`,
     }),
   orderConfirmed: (order) =>
     sendEmail({

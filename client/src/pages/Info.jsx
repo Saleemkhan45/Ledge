@@ -88,6 +88,8 @@ export function Privacy() {
       <p>Your name, email address, phone number and delivery address, so that we can deliver your order. If you create an account, we also store your order history, wishlist, reviews and a scrambled form of your password that can't be read back.</p>
       <h2>Payment details</h2>
       <p>Card payments happen on our payment provider's page. {name} never receives your card number.</p>
+      <h2>Newsletter</h2>
+      <p>If you sign up, we keep your email address and when you confirmed it. You're only added after you press the link in our confirmation email, and you can leave with the link in our welcome email or by writing to us. Deleting your account also removes you from the list.</p>
       <h2>Who sees it</h2>
       <p>Staff who need it to handle your order, the courier, and the services that process payments, send our emails and host this store. We don't sell your data.</p>
       <h2>Cookies and storage</h2>

@@ -1,6 +1,7 @@
 import { body, param, query } from "express-validator";
 import { GRANTABLE_PERMISSIONS, STAFF_ROLES } from "../config/permissions.js";
 import { CATEGORY_COLORS } from "../models/Category.js";
+import { PROMO_TONES } from "../models/Settings.js";
 import { ORDER_STATUSES } from "../utils/orderStatus.js";
 
 // --- Building blocks -------------------------------------------------------
@@ -125,6 +126,7 @@ export const productList = [
   query("inStock").optional().isIn(["true"]),
   query("onSale").optional().isIn(["true"]),
   query("featured").optional().isIn(["true"]),
+  query("bestselling").optional().isIn(["true"]),
   query("sort").optional().isIn(["newest", "price-asc", "price-desc", "popular", "rating"]),
 ];
 export const productKey = [text(param("key"), "Product", { max: 90 })];
@@ -156,6 +158,7 @@ export const requestReturn = [
   oneOf(body("reason"), "reason", ["damaged", "wrong_item", "not_as_described", "changed_mind", "other"]),
   optionalText(body("details"), "Details", 1000),
 ];
+export const newsletter = [email(body("email"))];
 export const contact = [
   text(body("name"), "Name", { max: 80 }),
   email(body("email")),
@@ -250,6 +253,7 @@ export const returnStatus = [
 ];
 
 export const userList = [...page, search, query("status").optional().isIn(["active", "disabled"])];
+export const subscriberList = [...page, search, query("status").optional().isIn(["pending", "subscribed", "unsubscribed"])];
 export const updateCustomer = [
   id,
   text(body("name").optional(), "Name", { max: 80 }),
@@ -311,6 +315,16 @@ export const settings = [
   integer(body("taxRateBps").optional(), "Tax rate", { max: 10_000 }),
   integer(body("returnWindowDays").optional(), "Return window", { max: 365 }),
   boolean(body("codEnabled").optional(), "Cash on delivery"),
+  boolean(body("promo.isActive").optional(), "Show the banner"),
+  optionalText(body("promo.title"), "Headline", 80),
+  optionalText(body("promo.text"), "Text", 200),
+  optionalText(body("promo.linkLabel"), "Button text", 30),
+  optionalText(body("promo.linkUrl"), "Button link", 200)
+    .custom((v) => v === "" || /^\/(?![/\\])\S*$/.test(v))
+    .withMessage("Use a page of this store. Its link starts with /."),
+  oneOf(body("promo.tone").optional(), "colour", PROMO_TONES),
+  nullableDate(body("promo.startsAt"), "First day"),
+  nullableDate(body("promo.endsAt"), "Last day"),
 ];
 
 export const range = [query("days").optional().isIn(["7", "30", "90", "365"]).toInt()];
