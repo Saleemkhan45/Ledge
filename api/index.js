@@ -23,7 +23,8 @@ let ready;
 let lastChores = 0;
 
 export default async function handler(req, res) {
-  if (problems.length) return refuse(res, "The store isn't set up yet. The settings that are missing are listed in the Vercel logs.");
+  // Names only, never values, so the owner can fix them without opening the logs.
+  if (problems.length) return refuse(res, `The store isn't set up yet. Check these settings in Vercel: ${[...new Set(problems.flatMap((p) => p.match(/\b[A-Z][A-Z_]{3,}\b/g) || []))].join(", ")}.`);
   try {
     await (ready ??= connectDb(env.mongoUri));
   } catch (error) {
