@@ -10,11 +10,24 @@ import * as v from "../validators/index.js";
 
 const router = Router();
 
+/**
+ * These answers are the same for every visitor, so Vercel's CDN may keep a successful one for 30 seconds and spare the
+ * database (browsers still don't keep them). Checkout always prices the cart again, so a price changed in that time is never charged.
+ */
+const shared = (req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    if (res.statusCode === 200) res.setHeader("Vercel-CDN-Cache-Control", "max-age=30, stale-while-revalidate=300");
+    return json(body);
+  };
+  next();
+};
+
 // Open to everyone
-router.get("/settings", catalog.publicSettings);
-router.get("/categories", catalog.listCategories);
-router.get("/products", validate(v.productList), catalog.listProducts);
-router.get("/products/:key", validate(v.productKey), catalog.getProduct);
+router.get("/settings", shared, catalog.publicSettings);
+router.get("/categories", shared, catalog.listCategories);
+router.get("/products", shared, validate(v.productList), catalog.listProducts);
+router.get("/products/:key", shared, validate(v.productKey), catalog.getProduct);
 router.post("/contact", emailLimiter, validate(v.contact), catalog.contact);
 router.post("/newsletter", emailLimiter, validate(v.newsletter), newsletter.subscribe);
 router.post("/newsletter/confirm", lookupLimiter, validate(v.tokenOnly), newsletter.confirm);

@@ -5,12 +5,14 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import mongoose from "mongoose";
+import { CSP_DIRECTIVES } from "./config/csp.js";
 import { env, originOf } from "./config/env.js";
 import { stripeWebhook } from "./controllers/shopController.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { apiLimiter, rejectOperators, requestId, requestLog } from "./middleware/security.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import { hasMfaKey } from "./utils/crypto.js";
+import seoRoutes from "./routes/seoRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import shopRoutes from "./routes/shopRoutes.js";
 
@@ -20,7 +22,8 @@ const mediaDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../pub
 app.set("trust proxy", env.trustProxy);
 app.use(requestId, requestLog);
 // The storefront and admin run on other origins and show images from /media.
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+// The same policy as the built pages (config/csp.js), since the catalogue pages are also sent from here.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" }, contentSecurityPolicy: { useDefaults: false, directives: CSP_DIRECTIVES }, referrerPolicy: { policy: "strict-origin-when-cross-origin" }, frameguard: { action: "deny" } }));
 app.use(
   cors({
     origin: [...new Set([env.clientUrl, env.adminUrl].map(originOf))],
@@ -51,6 +54,7 @@ app.use("/api", (req, res, next) => {
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1", shopRoutes);
+app.use(seoRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

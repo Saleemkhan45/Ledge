@@ -68,13 +68,17 @@ let ready;
 let lastChores = 0;
 
 export default async function handler(req, res) {
-  if (problems.length) return refuse(res, `The store isn't set up yet. ${setupHint}`);
+  // Catalogue pages, robots.txt and the sitemap come here too (vercel.json). Without the database a page is still sent,
+  // only with the shop's general title and picture (routes/seoRoutes.js).
+  const isPage = !req.url.startsWith("/api/");
+  if (problems.length) return isPage ? app(req, res) : refuse(res, `The store isn't set up yet. ${setupHint}`);
   try {
     await (ready ??= connectDb(env.mongoUri, 2)); // two tries of 10 seconds fit in the function's 30
   } catch (error) {
     ready = undefined; // the next visitor tries again
     // The message only: a connection error object can contain the database address.
     console.error("Database connection failed:", error.message);
+    if (isPage) return app(req, res);
     return refuse(res, `The store can't reach its database right now. ${explainDbProblem(error)}`);
   }
 

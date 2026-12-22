@@ -568,6 +568,48 @@ test("invoices carry the business details from the settings", { skip }, async ()
   await call("patch", "/admin/settings", { token: ctx.admin, body: { taxNumber: "x".repeat(41) } }).expect(422);
 });
 
+test("search engines and link previews: product pages carry their own tags and details, and the sitemap lists what is for sale", { skip }, async () => {
+  const { useTemplate } = await import("../../src/services/seoService.js");
+  useTemplate(`<html><head>\n<!-- page:start -->\n<title>Ledge</title>\n<!-- page:end -->\n</head><body><div id="root"></div></body></html>`);
+  const mug = await Product.findById(ctx.mug).populate("category").lean();
+  const { storeName } = await Settings.findById("store").lean();
+
+  const page = await request(app).get(`/products/${mug.slug}`).expect(200).expect("Content-Type", /html/);
+  assert.ok(page.text.includes(`<title>${mug.name} - ${storeName}</title>`));
+  assert.ok(page.text.includes(`<link rel="canonical" href="http://localhost:5173/products/${mug.slug}" />`));
+  assert.ok(page.text.includes(`<meta property="og:image" content="${mug.images[0].url}" />`));
+  assert.equal(page.headers["vercel-cdn-cache-control"], "max-age=300, stale-while-revalidate=86400");
+  const [product, crumbs] = [...page.text.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+  assert.equal(product["@type"], "Product");
+  assert.deepEqual([product.name, product.sku, product.offers.price, product.offers.priceCurrency], [mug.name, mug.sku, (mug.price / 100).toFixed(2), "USD"]);
+  assert.equal(product.offers.availability, `https://schema.org/${mug.stock > 0 ? "InStock" : "OutOfStock"}`);
+  assert.deepEqual(crumbs.itemListElement.map((c) => c.name), ["Shop", mug.category.name, mug.name]);
+
+  await request(app).get("/products/no-such-thing").expect(404).expect(/noindex/);
+  await request(app).get("/products?q=mug").expect(200).expect(/noindex/); // search results stay out of search engines
+  const all = await request(app).get("/products").expect(200);
+  assert.ok(all.text.includes('<link rel="canonical" href="http://localhost:5173/products" />'));
+  const category = await request(app).get(`/products?category=${mug.category.slug}`).expect(200);
+  assert.ok(category.text.includes(`<title>${mug.category.name} - ${storeName}</title>`));
+  assert.ok(category.text.includes(`href="http://localhost:5173/products?category=${mug.category.slug}"`));
+
+  const hidden = await Product.findOne({ isActive: false }).lean() || (await Product.create({ name: "Hidden lamp", slug: "hidden-lamp", description: "Not yet.", price: 900, sku: "HIDE-1", category: mug.category._id, isActive: false })).toObject();
+  await request(app).get(`/products/${hidden.slug}`).expect(404);
+  const map = await request(app).get("/sitemap.xml").expect(200).expect("Content-Type", /xml/);
+  assert.ok(map.text.includes(`<loc>http://localhost:5173/products/${mug.slug}</loc>`));
+  assert.ok(map.text.includes(`<loc>http://localhost:5173/products?category=${mug.category.slug}</loc>`));
+  assert.ok(!map.text.includes(`/products/${hidden.slug}<`));
+
+  // Catalogue answers may be kept briefly by the CDN; personal ones never.
+  const list = await call("get", "/products?q=mug").expect(200);
+  assert.equal(list.headers["vercel-cdn-cache-control"], "max-age=30, stale-while-revalidate=300");
+  assert.equal(list.headers["cache-control"], "no-store");
+  const missing = await call("get", "/products/no-such-thing").expect(404);
+  assert.equal(missing.headers["vercel-cdn-cache-control"], undefined);
+  const mine = await call("get", "/orders", { token: ctx.customer }).expect(200);
+  assert.equal(mine.headers["vercel-cdn-cache-control"], undefined);
+});
+
 test("best sellers list only products that have really sold", { skip }, async () => {
   const { body } = await call("get", "/products?bestselling=true&sort=popular").expect(200);
   assert.ok(body.products.length > 0);
