@@ -59,7 +59,7 @@ export function useBadge(product) {
   if (product.compareAtPrice > product.price) return [`${Math.max(1, Math.round((1 - product.price / product.compareAtPrice) * 100))}% off`, "bg-clay-dark text-white"];
   if (product.stock <= 5) return ["Limited", "bg-ink text-white"];
   if (product.isBestseller) return ["Bestseller", "bg-forest text-white"];
-  if (data?.products.some((p) => p._id === product._id) && Date.now() - new Date(product.createdAt) < 30 * DAY) return ["New", "bg-white text-ink"];
+  if (data?.products.some((p) => p._id === product._id) && Date.now() - new Date(product.createdAt) < 30 * DAY) return ["New", "bg-tint-sage text-forest"];
   return null;
 }
 export function Badge({ product, className = "" }) {

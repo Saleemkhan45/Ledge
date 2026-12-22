@@ -56,7 +56,7 @@ const wait = (element) => <Suspense fallback={<Loading />}>{element}</Suspense>;
 export default function App() {
   return (
     <ErrorBoundary>
-      <Toaster position="bottom-right" containerClassName="toasts" toastOptions={{ duration: 5000, style: { background: "#171717", color: "#fff", borderRadius: 3, maxWidth: 460, padding: "10px 16px" }, success: { iconTheme: { primary: "#d9b872", secondary: "#171717" } } }} />
+      <Toaster position="bottom-right" containerClassName="toasts" toastOptions={{ duration: 5000, style: { background: "#171916", color: "#fff", borderRadius: 3, maxWidth: 460, padding: "10px 16px" }, success: { iconTheme: { primary: "#d9b872", secondary: "#171916" } } }} />
       <Routes>
         <Route path="login" element={<Login />} />
         <Route path="reset-password" element={<ResetPassword />} />

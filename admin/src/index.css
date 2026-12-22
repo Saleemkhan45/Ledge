@@ -5,19 +5,23 @@
   --font-sans: "Schibsted Grotesk Variable", system-ui, sans-serif;
   --font-display: "Hedvig Letters Serif", Georgia, serif;
 
-  --color-ivory: #f8f7f3;
-  --color-sand: #eeece6;
-  --color-line: #e4e0d7;
-  --color-ink: #171717;
-  --color-ink-soft: #6b6761;
-  --color-forest: #314b3c;
-  --color-forest-dark: #22362b;
+  --color-ivory: #f7f6f2;
+  --color-sand: #e9e5da;
+  --color-card: #fdfcf9;
+  --color-line: #e0ddd5;
+  --color-ink: #171916;
+  --color-ink-soft: #66635c;
+  --color-forest: #294c3b;
+  --color-forest-dark: #1c3529;
+  --color-sage: #84947f;
+  --color-sage-dark: #566652;
   --color-brass: #d9b872;
   --color-clay: #b76e50;
   --color-clay-dark: #8c4a30;
   --color-bad: #a3352a;
 
-  --color-tint-forest: #dfe6de;
+  --color-tint-forest: #dde5dc;
+  --color-tint-sage: #e3e8df;
   --color-tint-clay: #f2dfd5;
   --color-tint-ochre: #f3e7c9;
   --color-tint-slate: #dde4e6;
@@ -32,7 +36,7 @@
   --color-mark-lilac: #cdc3bd;
 
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --shadow-lift: 0 1px 2px rgb(23 23 23 / 0.06), 0 24px 48px -20px rgb(23 23 23 / 0.3);
+  --shadow-lift: 0 1px 2px rgb(23 25 22 / 0.06), 0 24px 48px -20px rgb(23 25 22 / 0.3);
   --radius-ui: 3px;
 }
 
@@ -146,7 +150,7 @@
     @apply relative inline-flex size-10 shrink-0 items-center justify-center rounded-ui transition-colors duration-150 hover:bg-sand disabled:opacity-30;
   }
   .panel {
-    @apply rounded-ui border border-line bg-white;
+    @apply rounded-ui border border-line bg-card;
   }
 }
 
@@ -156,7 +160,7 @@ dialog {
   background: white;
 }
 dialog::backdrop {
-  background: rgb(23 23 23 / 0.38);
+  background: rgb(23 25 22 / 0.38);
 }
 dialog[open],
 dialog[open]::backdrop {

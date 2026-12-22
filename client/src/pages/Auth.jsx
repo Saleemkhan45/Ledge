@@ -78,7 +78,7 @@ export function Login() {
       <GoogleButton />
       <form onSubmit={submit} noValidate className="grid gap-3.5">
         {problem && (
-          <div role="alert" className="border border-bad/40 bg-white p-4">{problem}</div>
+          <div role="alert" className="border border-bad/40 bg-card p-4">{problem}</div>
         )}
         <Inset label="Email address" type="email" autoComplete="username" {...form.field("email")} />
         <Inset label="Password" type="password" autoComplete="current-password" {...form.field("password")} />

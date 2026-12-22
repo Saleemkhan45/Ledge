@@ -181,7 +181,7 @@ export function Addresses() {
       {!user.addresses.length && <Empty title="No saved addresses"><p>Save one to check out faster.</p></Empty>}
       <ul className="grid gap-4 sm:grid-cols-2">
         {user.addresses.map((a) => (
-          <li key={a._id} className="flex flex-col border border-ink/15 bg-white p-6">
+          <li key={a._id} className="card flex flex-col p-6">
             <p className="font-display text-xl">{a.label || a.fullName}{a.isDefault && <span className="font-sans text-base text-ink-soft"> (default)</span>}</p>
             <address className="mt-2 not-italic text-ink-soft">{a.fullName}<br />{a.address}<br />{a.city} {a.postalCode}<br />{a.country}<br />{a.phone}</address>
             <div className="mt-auto flex gap-5 pt-4">

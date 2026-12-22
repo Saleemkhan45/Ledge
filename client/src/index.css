@@ -4,22 +4,27 @@
   --font-sans: "Schibsted Grotesk Variable", system-ui, sans-serif;
   --font-display: "Hedvig Letters Serif", Georgia, serif;
 
-  --color-ivory: #f8f7f3;
-  --color-sand: #eeece6;
-  --color-line: #e7e4dc;
-  --color-ink: #171717;
-  --color-ink-soft: #6b6761; /* a shade darker than #77736d, so that small text stays readable on ivory and sand */
-  --color-forest: #314b3c;
-  --color-forest-dark: #22362b;
-  --color-clay: #b76e50;
+  /* Warm ivory paper, beige panels, charcoal ink, forest green and muted sage. */
+  --color-ivory: #f7f6f2;
+  --color-sand: #e9e5da;
+  --color-card: #fdfcf9; /* warm white for cards and panels */
+  --color-line: #e0ddd5;
+  --color-ink: #171916;
+  --color-ink-soft: #66635c; /* 4.7:1 or more on every background here */
+  --color-forest: #294c3b;
+  --color-forest-dark: #1c3529;
+  --color-sage: #84947f; /* fills and large shapes only: 3:1 on ivory */
+  --color-sage-dark: #566652; /* sage for text */
+  --color-clay: #b76e50; /* only for sale prices and saved hearts */
   --color-clay-dark: #8c4a30; /* clay for text */
   --color-bad: #a3352a;
-  --color-tint-forest: #dfe6de;
+  --color-tint-forest: #dde5dc;
+  --color-tint-sage: #e3e8df;
   --color-tint-clay: #f2dfd5;
   --color-tint-ochre: #f1e6cd;
 
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --shadow-lift: 0 1px 2px rgb(23 23 23 / 0.05), 0 24px 48px -24px rgb(23 23 23 / 0.28);
+  --shadow-lift: 0 1px 2px rgb(23 25 22 / 0.05), 0 24px 48px -24px rgb(23 25 22 / 0.28);
   --radius-ui: 3px;
 }
 
@@ -164,6 +169,10 @@
   .skeleton {
     @apply animate-pulse bg-sand;
   }
+  /* A warm white panel on the ivory page. */
+  .card {
+    @apply rounded-ui border border-line bg-card;
+  }
 }
 
 /* Pictures are uncovered as they come into view. Without IntersectionObserver they are simply there. */
@@ -207,14 +216,14 @@
     overlay 0.45s allow-discrete;
 }
 .sheet::backdrop {
-  background: rgb(23 23 23 / 0);
+  background: rgb(23 25 22 / 0);
   transition:
     background-color 0.45s,
     display 0.45s allow-discrete,
     overlay 0.45s allow-discrete;
 }
 .sheet[open]::backdrop {
-  background: rgb(23 23 23 / 0.42);
+  background: rgb(23 25 22 / 0.42);
 }
 .sheet-right {
   @apply fixed inset-y-0 left-auto right-0 h-dvh w-[min(29rem,100vw)];
@@ -239,7 +248,7 @@
 }
 @starting-style {
   .sheet[open]::backdrop {
-    background: rgb(23 23 23 / 0);
+    background: rgb(23 25 22 / 0);
   }
   .sheet-right[open] {
     translate: 100% 0;

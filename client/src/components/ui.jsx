@@ -89,7 +89,7 @@ export function Empty({ title, children, to, action }) {
 
 export function Failed({ error, retry }) {
   return (
-    <div role="alert" className="border border-bad/40 bg-white px-6 py-10 sm:px-10">
+    <div role="alert" className="border border-bad/40 bg-card px-6 py-10 sm:px-10">
       <h2 className="text-3xl!">This part didn't load</h2>
       <p className="mt-3 text-ink-soft">{errorMessage(error)}</p>
       {retry && <Button variant="plain" className="mt-6" onClick={retry}>Try again</Button>}

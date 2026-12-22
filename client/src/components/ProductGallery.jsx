@@ -40,7 +40,7 @@ function Turnable({ name, paper, onClose }) {
         </Optional>
       </div>
       <button type="button" onClick={onClose} className="icon-btn absolute! right-3 top-3 bg-white hover:bg-sand" aria-label="Back to the pictures"><X size={20} strokeWidth={1.5} aria-hidden="true" /></button>
-      <div className="absolute inset-x-3 bottom-3 flex items-center gap-4 rounded-ui bg-white px-4 shadow-lift sm:inset-x-5 sm:bottom-5">
+      <div className="absolute inset-x-3 bottom-3 flex items-center gap-4 rounded-ui bg-card px-4 shadow-lift sm:inset-x-5 sm:bottom-5">
         <label htmlFor={id} className="flex shrink-0 items-center gap-2 text-sm font-medium"><RotateCw size={17} strokeWidth={1.5} aria-hidden="true" /> Turn</label>
         <input id={id} type="range" min="-180" max="180" step="5" value={angle} onChange={(e) => setAngle(Number(e.target.value))} aria-valuetext={`${angle} degrees`} className="h-12 min-w-0 grow cursor-pointer accent-forest" />
         {isLamp(name) && (

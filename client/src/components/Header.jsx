@@ -63,7 +63,7 @@ function AccountMenu() {
   return (
     <div ref={ref} className="relative" onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && close()}>
       <button type="button" className="icon-btn" aria-label={user ? "Your account" : "Account"} aria-expanded={open} aria-controls="account-menu" onClick={() => setOpen(!open)}><User {...ICON} /></button>
-      <div id="account-menu" inert={!open} className={`absolute right-0 top-full w-64 origin-top rounded-ui bg-white py-2 text-ink shadow-lift transition duration-200 ease-soft ${open ? "" : "invisible -translate-y-2 opacity-0"}`}>
+      <div id="account-menu" inert={!open} className={`absolute right-0 top-full w-64 origin-top rounded-ui bg-card py-2 text-ink shadow-lift transition duration-200 ease-soft ${open ? "" : "invisible -translate-y-2 opacity-0"}`}>
         {user && <p className="truncate border-b border-line px-5 pb-3 pt-2 font-display text-lg">{user.name}</p>}
         <ul>{links.map(([to, label]) => <li key={to}><Link to={to} className={item}>{label}</Link></li>)}</ul>
         {user && <button type="button" onClick={signOut} className={`${item} border-t border-line`}>Sign out</button>}

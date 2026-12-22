@@ -31,7 +31,7 @@ const Lazy = () => (
 
 const Shell = () => (
   <ErrorBoundary>
-    <Toaster position="bottom-center" toastOptions={{ duration: 5000, style: { background: "#171717", color: "#fff", borderRadius: 3, maxWidth: 460, padding: "12px 18px" }, iconTheme: { primary: "#fff", secondary: "#314b3c" } }} />
+    <Toaster position="bottom-center" toastOptions={{ duration: 5000, style: { background: "#171916", color: "#fff", borderRadius: 3, maxWidth: 460, padding: "12px 18px" }, iconTheme: { primary: "#fff", secondary: "#294c3b" } }} />
     <Outlet />
   </ErrorBoundary>
 );
