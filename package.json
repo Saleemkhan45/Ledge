@@ -1,0 +1,13 @@
+{
+  "name": "ecommerce-platform",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && npm --prefix server install && npm --prefix client install && npm --prefix admin install",
+    "dev": "concurrently -k -n api,store,admin -c blue,magenta,green \"npm --prefix server run dev\" \"npm --prefix client run dev\" \"npm --prefix admin run dev\"",
+    "build": "npm --prefix client run build && npm --prefix admin run build",
+    "test": "npm --prefix server test"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

@@ -1,0 +1,258 @@
+@import "tailwindcss";
+
+/* The same paper, ink, green and typefaces as the store, set smaller and tighter for work. */
+@theme {
+  --font-sans: "Schibsted Grotesk Variable", system-ui, sans-serif;
+  --font-display: "Hedvig Letters Serif", Georgia, serif;
+
+  --color-ivory: #f8f7f3;
+  --color-sand: #eeece6;
+  --color-line: #e4e0d7;
+  --color-ink: #171717;
+  --color-ink-soft: #6b6761;
+  --color-forest: #314b3c;
+  --color-forest-dark: #22362b;
+  --color-brass: #d9b872;
+  --color-clay: #b76e50;
+  --color-clay-dark: #8c4a30;
+  --color-bad: #a3352a;
+
+  --color-tint-forest: #dfe6de;
+  --color-tint-clay: #f2dfd5;
+  --color-tint-ochre: #f3e7c9;
+  --color-tint-slate: #dde4e6;
+  --color-tint-stone: #e9e6de;
+  --color-tint-bad: #f3dcd8;
+
+  /* A category's marker */
+  --color-mark-rose: #dfc3b8;
+  --color-mark-glass: #b9c8b3;
+  --color-mark-marigold: #dcc48b;
+  --color-mark-sky: #bfcacd;
+  --color-mark-lilac: #cdc3bd;
+
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-lift: 0 1px 2px rgb(23 23 23 / 0.06), 0 24px 48px -20px rgb(23 23 23 / 0.3);
+  --radius-ui: 3px;
+}
+
+@layer base {
+  /* Lets wide content (tables, tab rows) scroll inside its own box instead of stretching the page. */
+  .grid > * {
+    min-width: 0;
+  }
+  html {
+    scrollbar-gutter: stable;
+  }
+  /* Messages stay clear of the save bar */
+  body:has(.save-bar) .toasts {
+    translate: 0 -7rem;
+    @media (min-width: 40rem) {
+      translate: 0 -4.75rem;
+    }
+  }
+  /* The page behind can't scroll, and doesn't move sideways when its scrollbar goes. --bar is measured in main.jsx. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+  html:has(dialog[open]) body {
+    padding-right: var(--bar, 0);
+  }
+  body {
+    @apply bg-ivory font-sans text-ink antialiased;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display;
+    font-weight: 400;
+    font-synthesis: none;
+    text-wrap: balance;
+  }
+  h1 {
+    font-size: clamp(1.9rem, 1.6rem + 1vw, 2.5rem);
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+  }
+  h2 {
+    font-size: 1.35rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+  h3 {
+    font-size: 1.1rem;
+    line-height: 1.3;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-forest);
+    outline-offset: 2px;
+  }
+  .on-dark :focus-visible {
+    outline-color: var(--color-brass);
+  }
+  button,
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  summary::marker {
+    color: var(--color-ink-soft);
+  }
+  ::selection {
+    background: var(--color-tint-ochre);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-ui px-4 font-medium transition-colors duration-150 disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-forest text-white hover:bg-forest-dark;
+  }
+  .btn-plain {
+    @apply border border-ink/25 bg-white text-ink hover:border-ink;
+  }
+  .btn-danger {
+    @apply bg-bad text-white hover:bg-ink;
+  }
+  .link {
+    @apply font-medium underline decoration-ink/30 decoration-1 underline-offset-4 transition-colors duration-150 hover:decoration-ink;
+  }
+  .input {
+    @apply min-h-10 w-full rounded-ui border border-ink/40 bg-white px-3 py-2 text-ink transition-colors placeholder:text-ink-soft hover:border-ink/70 focus:border-forest focus:outline-1 focus:outline-offset-0 focus:outline-forest disabled:border-ink/15 disabled:bg-ivory [&[readonly]]:bg-ivory;
+  }
+  select.input {
+    @apply bg-white pr-9;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23171717' stroke-width='1.5'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.7rem center;
+    background-repeat: no-repeat;
+  }
+  .input[aria-invalid="true"] {
+    @apply border-bad;
+  }
+  .input:-webkit-autofill {
+    -webkit-text-fill-color: var(--color-ink);
+    box-shadow: inset 0 0 0 100px white;
+  }
+  .icon-btn {
+    @apply relative inline-flex size-10 shrink-0 items-center justify-center rounded-ui transition-colors duration-150 hover:bg-sand disabled:opacity-30;
+  }
+  .panel {
+    @apply rounded-ui border border-line bg-white;
+  }
+}
+
+/* A form opens at the side, so the list it belongs to stays in view. */
+dialog {
+  color: var(--color-ink);
+  background: white;
+}
+dialog::backdrop {
+  background: rgb(23 23 23 / 0.38);
+}
+dialog[open],
+dialog[open]::backdrop {
+  transition:
+    opacity 0.2s,
+    translate 0.32s var(--ease-soft);
+}
+.sheet {
+  width: min(31rem, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
+}
+@starting-style {
+  .sheet[open] {
+    translate: 3rem 0;
+    opacity: 0;
+  }
+  .box[open] {
+    translate: 0 0.75rem;
+    opacity: 0;
+  }
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* On a phone each row of a table becomes a small card with its headings beside the values. */
+@media (max-width: 47.99rem) {
+  .rows thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .rows,
+  .rows tbody,
+  .rows tr {
+    display: block;
+  }
+  .rows tr {
+    padding: 0.9rem 1rem;
+  }
+  .rows td {
+    display: flex;
+    max-width: none;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 0.2rem 0;
+    text-align: right;
+  }
+  .rows td:has(> div:empty) {
+    display: none;
+  }
+  .rows td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--color-ink-soft);
+  }
+  .rows td:first-child,
+  .rows td[data-label=""] {
+    text-align: left;
+  }
+  .rows td:first-child {
+    padding-bottom: 0.45rem;
+  }
+  .rows td:first-child::before,
+  .rows td[data-label=""]::before {
+    content: none;
+  }
+  .rows td.wide {
+    display: block;
+    text-align: left;
+  }
+}
+
+.reveal {
+  animation: reveal 0.9s var(--ease-soft) both;
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(-10% 100% -10% 0);
+  }
+  to {
+    clip-path: inset(-10% -2% -10% -2%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,401 @@
+// The whole store against a real MongoDB: npm run test:integration
+// Uses MONGO_TEST_URI, whose database name must end in _test because it is emptied first.
+import "../setup.js";
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import mongoose from "mongoose";
+import Stripe from "stripe";
+import request from "supertest";
+
+const uri = process.env.MONGO_TEST_URI || "";
+const dbName = uri ? new URL(uri.replace(/^mongodb(\+srv)?:/, "http:").replace(/,[^/]+/, "")).pathname.slice(1) : "";
+const skip = !uri ? "MONGO_TEST_URI is not set" : !dbName.endsWith("_test") ? "The database name in MONGO_TEST_URI must end in _test" : false;
+
+const { default: app } = await import("../../src/app.js");
+const { connectDb } = await import("../../src/config/db.js");
+const { default: User } = await import("../../src/models/User.js");
+const { default: Order } = await import("../../src/models/Order.js");
+const { default: Payment } = await import("../../src/models/Payment.js");
+const { default: Product } = await import("../../src/models/Product.js");
+const { default: InventoryMovement } = await import("../../src/models/InventoryMovement.js");
+const { default: AuditLog } = await import("../../src/models/AuditLog.js");
+const { default: Notification } = await import("../../src/models/Notification.js");
+const { default: Session } = await import("../../src/models/Session.js");
+const { default: Settings } = await import("../../src/models/Settings.js");
+const { default: StockAlert } = await import("../../src/models/StockAlert.js");
+const { createEmailConfirmation } = await import("../../src/services/tokenService.js");
+const { sendStockAlerts } = await import("../../src/services/stockAlertService.js");
+const { setStripeClient } = await import("../../src/services/stripeService.js");
+const { findOrCreate } = await import("../../src/controllers/googleController.js");
+const { codeAt } = await import("../../src/utils/totp.js");
+
+const PASSWORD = "correct horse battery";
+const address = { fullName: "Ada Buyer", phone: "+1 555 0100", address: "1 Main St", city: "Springfield", postalCode: "12345", country: "US" };
+const ctx = { refunds: [] };
+let keyCounter = 0;
+const newKey = () => `test-key-${Date.now()}-${(keyCounter += 1)}`;
+
+const realStripe = new Stripe("sk_test_fake");
+setStripeClient({
+  webhooks: realStripe.webhooks,
+  checkout: {
+    sessions: {
+      create: async (input) => {
+        if (ctx.stripeDown) throw new Error("network down");
+        return { id: `cs_${input.metadata.paymentId}`, url: "https://checkout.stripe.test/pay" };
+      },
+      retrieve: async (id) => ({ id, status: "open", url: "https://checkout.stripe.test/pay" }),
+      expire: async () => ({}),
+    },
+  },
+  refunds: {
+    create: async (input, options) => {
+      ctx.refunds.push({ ...input, ...options });
+      return { id: `re_${ctx.refunds.length}` };
+    },
+  },
+});
+
+const call = (method, path, { token, body } = {}) => {
+  const req = request(app)[method](`/api/v1${path}`);
+  if (token) req.set("Authorization", `Bearer ${token}`);
+  return body ? req.send(body) : req;
+};
+const stockOf = async (id) => (await Product.findById(id)).stock;
+const cookieOf = (res) => res.headers["set-cookie"][0].split(";")[0];
+
+async function sendWebhook(type, object) {
+  const payload = JSON.stringify({ id: "evt_1", object: "event", type, data: { object } });
+  const signature = realStripe.webhooks.generateTestHeaderString({ payload, secret: "whsec_test_fake" });
+  return request(app).post("/api/v1/payments/webhook").set("Content-Type", "application/json").set("Stripe-Signature", signature).send(payload);
+}
+
+async function buy({ token, email, items, paymentMethod = "cod", couponCode, key = newKey() }) {
+  const quote = await call("post", "/cart/quote", { token, body: { items, couponCode } }).expect(200);
+  return call("post", "/orders", {
+    token,
+    body: { items, email, paymentMethod, couponCode, shippingAddress: address, expectedTotal: quote.body.quote.total, idempotencyKey: key },
+  });
+}
+
+before(async () => {
+  if (skip) return;
+  await connectDb(uri);
+  await Promise.all(Object.values(mongoose.models).map((m) => m.collection.deleteMany({})));
+  await Settings.create({ shippingFee: 600, freeShippingThreshold: 7500 });
+});
+after(() => mongoose.disconnect());
+
+test("sign-up, email confirmation and login", { skip }, async () => {
+  const body = { name: "Ada", email: "Ada@Example.com", password: PASSWORD };
+  const first = await call("post", "/auth/register", { body }).expect(201);
+  const again = await call("post", "/auth/register", { body }).expect(201);
+  assert.deepEqual(again.body, first.body, "an existing address must not be revealed");
+  assert.equal(await User.countDocuments(), 1);
+
+  await call("post", "/auth/login", { body: { email: body.email, password: PASSWORD } }).expect(403);
+  const user = await User.findOne({ email: "ada@example.com" }).select("+password");
+  assert.ok(user.password.startsWith("$2"));
+  const earlier = await createEmailConfirmation(user);
+  const { token, code } = await createEmailConfirmation(user);
+  const wrong = code === "000000" ? "111111" : "000000";
+  await call("post", "/auth/verify-code", { body: { email: user.email, code: wrong } }).expect(400);
+  if (earlier.code !== code) await call("post", "/auth/verify-code", { body: { email: user.email, code: earlier.code } }).expect(400); // only the newest code
+  await call("post", "/auth/verify-code", { body: { email: "nobody@example.com", code } }).expect(400);
+  await call("post", "/auth/resend-verification", { body: { email: "nobody@example.com" } }).expect(200); // says nothing about who has an account
+  assert.equal((await User.findById(user._id)).isVerified, false);
+  await call("post", "/auth/verify-code", { body: { email: user.email, code } }).expect(200);
+  await call("post", "/auth/verify-email", { body: { token } }).expect(200);
+  await call("post", "/auth/verify-email", { body: { token: earlier.token } }).expect(200); // an earlier email, opened again
+
+  const res = await call("post", "/auth/login", { body: { email: body.email, password: PASSWORD } }).expect(200);
+  assert.equal(res.body.user.password, undefined);
+  assert.match(res.headers["set-cookie"][0], /HttpOnly/);
+  ctx.customer = res.body.accessToken;
+  ctx.customerId = res.body.user.id;
+  ctx.cookie = cookieOf(res);
+});
+
+test("refresh tokens rotate, and reusing an old one ends the login", { skip }, async () => {
+  const refresh = (cookie) => request(app).post("/api/v1/auth/refresh").set("X-Client", "storefront").set("Cookie", cookie);
+  const second = await refresh(ctx.cookie).expect(200);
+  const newest = cookieOf(second);
+  assert.notEqual(newest, ctx.cookie);
+  await refresh(ctx.cookie).expect(200); // two tabs at the same moment
+  await Session.updateMany({ rotatedAt: { $ne: null } }, { $set: { rotatedAt: new Date(Date.now() - 60_000) } });
+  await refresh(ctx.cookie).expect(401); // a stolen copy used later
+  await refresh(newest).expect(401); // the whole login is over
+});
+
+test("five wrong passwords lock the account for a while", { skip }, async () => {
+  await User.create({ name: "Lock", email: "lock@example.com", password: PASSWORD, isVerified: true });
+  const attempt = (password) => call("post", "/auth/login", { body: { email: "lock@example.com", password } });
+  for (let i = 0; i < 5; i += 1) await attempt("wrong password").expect(401);
+  await attempt(PASSWORD).expect(429);
+});
+
+test("Google sign-in never keeps a password set by someone who didn't own the address", { skip }, async () => {
+  await User.create({ name: "Attacker", email: "victim@example.com", password: PASSWORD });
+  const user = await findOrCreate({ sub: "g-1", email: "victim@example.com", email_verified: true, name: "Victim" });
+  assert.equal((await User.findById(user._id).select("+password")).password, undefined);
+  assert.equal(String((await findOrCreate({ sub: "g-1" }))._id), String(user._id));
+  assert.equal(await findOrCreate({ sub: "g-2", email: "x@example.com", email_verified: false }), null);
+  await findOrCreate({ sub: "g-3", email: "fresh@example.com", email_verified: true, name: "Fresh" });
+});
+
+test("admin login needs a second step, and codes work once", { skip }, async () => {
+  await User.create({ name: "Boss", email: "boss@example.com", password: PASSWORD, role: "super_admin", isVerified: true });
+  const login = () => call("post", "/auth/admin/login", { body: { email: "boss@example.com", password: PASSWORD } });
+
+  const setup = await login().expect(200);
+  assert.equal(setup.body.step, "setup");
+  assert.equal(setup.body.accessToken, undefined);
+  const code = codeAt(setup.body.secret, Math.floor(Date.now() / 30_000));
+  const done = await call("post", "/auth/admin/verify", { body: { mfaToken: setup.body.mfaToken, code } }).expect(200);
+  assert.equal(done.body.recoveryCodes.length, 8);
+  ctx.admin = done.body.accessToken;
+
+  const next = await login().expect(200);
+  assert.equal(next.body.step, "code");
+  assert.equal(next.body.secret, undefined);
+  await call("post", "/auth/admin/verify", { body: { mfaToken: next.body.mfaToken, code } }).expect(401); // already used
+  const recovery = { mfaToken: next.body.mfaToken, code: done.body.recoveryCodes[0] };
+  await call("post", "/auth/admin/verify", { body: recovery }).expect(200);
+  await call("post", "/auth/admin/verify", { body: recovery }).expect(401);
+
+  await call("post", "/auth/admin/login", { body: { email: "ada@example.com", password: PASSWORD } }).expect(401);
+});
+
+test("a product created by the admin appears in the store from the same database", { skip }, async () => {
+  const category = await call("post", "/admin/categories", { token: ctx.admin, body: { name: "Mugs" } }).expect(201);
+  const create = (body) => call("post", "/admin/products", { token: ctx.admin, body: { description: "Nice", category: category.body.category._id, ...body } });
+  const mug = await create({ name: "Blue mug", sku: "MUG-1", price: 1000, stock: 10, images: [{ url: "https://img.example/mug.png" }] }).expect(201);
+  const rare = await create({ name: "Rare mug", sku: "MUG-2", price: 5000, stock: 1 }).expect(201);
+  const draft = await create({ name: "Secret mug", sku: "MUG-3", price: 1, isActive: false }).expect(201);
+  await create({ name: "Copy", sku: "mug-1", price: 1 }).expect(409);
+  [ctx.mug, ctx.rare] = [mug.body.product._id, rare.body.product._id];
+  assert.equal(mug.body.product.stock, 10);
+
+  const list = await call("get", "/products?q=mug&sort=price-asc").expect(200);
+  assert.deepEqual(list.body.products.map((p) => p.name), ["Blue mug", "Rare mug"]);
+  assert.equal((await call("get", "/products?q=blu").expect(200)).body.total, 1, "part of a word");
+  await call("get", "/products/blue-mug").expect(200);
+  await call("get", `/products/${draft.body.product._id}`).expect(404);
+  assert.equal(await InventoryMovement.countDocuments({ type: "initial" }), 2);
+});
+
+test("cash order: stock moves, the price is snapshotted, and a repeat creates nothing new", { skip }, async () => {
+  const key = newKey();
+  const items = [{ product: ctx.mug, quantity: 2 }];
+  const first = await buy({ token: ctx.customer, items, key });
+  assert.equal(first.status, 201);
+  assert.equal(first.body.order.status, "confirmed");
+  assert.equal(first.body.order.total, 2000 + 600);
+  const again = await buy({ token: ctx.customer, items, key });
+  assert.equal(again.body.order.id, first.body.order.id);
+  assert.equal(await Order.countDocuments(), 1);
+  assert.equal(await stockOf(ctx.mug), 8);
+  ctx.order = first.body.order;
+
+  await call("patch", `/admin/products/${ctx.mug}`, { token: ctx.admin, body: { price: 600 } }).expect(200);
+  assert.equal((await call("get", `/products/${ctx.mug}`)).body.product.price, 600);
+  const detail = await call("get", `/orders/${ctx.order.id}`, { token: ctx.customer }).expect(200);
+  assert.equal(detail.body.order.items[0].unitPrice, 1000);
+});
+
+test("a stale total and an invented price are both refused", { skip }, async () => {
+  const body = { items: [{ product: ctx.mug, quantity: 1, unitPrice: 1 }], email: "g@example.com", paymentMethod: "cod", shippingAddress: address, idempotencyKey: newKey() };
+  const res = await call("post", "/orders", { body: { ...body, expectedTotal: 1 } }).expect(409);
+  assert.equal(res.body.code, "CART_CHANGED");
+  assert.equal(await stockOf(ctx.mug), 8);
+});
+
+test("two guests racing for the last item: exactly one gets it", { skip }, async () => {
+  const items = [{ product: ctx.rare, quantity: 1 }];
+  const results = await Promise.all(["a@example.com", "b@example.com", "c@example.com"].map((email) => buy({ email, items })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409, 409]);
+  assert.equal(await stockOf(ctx.rare), 0);
+  assert.equal(await InventoryMovement.countDocuments({ product: ctx.rare, type: "sale" }), 1);
+});
+
+test("customers can't see each other's orders, and tracking hides the address", { skip }, async () => {
+  await User.create({ name: "Eve", email: "eve@example.com", password: PASSWORD, isVerified: true });
+  const eve = (await call("post", "/auth/login", { body: { email: "eve@example.com", password: PASSWORD } })).body.accessToken;
+  await call("get", `/orders/${ctx.order.id}`, { token: eve }).expect(404);
+  await call("post", `/orders/${ctx.order.id}/cancel`, { token: eve }).expect(404);
+  const { orderNumber } = ctx.order;
+  await call("post", "/orders/track", { body: { orderNumber, email: "eve@example.com" } }).expect(404);
+  const res = await call("post", "/orders/track", { body: { orderNumber, email: "ada@example.com" } }).expect(200);
+  assert.ok(!JSON.stringify(res.body).includes("Main St"));
+});
+
+test("coupons: the per-customer limit holds, and cancelling gives the use back", { skip }, async () => {
+  await call("post", "/admin/coupons", { token: ctx.admin, body: { code: "half", type: "percent", value: 50, perCustomerLimit: 1 } }).expect(201);
+  const items = [{ product: ctx.mug, quantity: 1 }];
+  const order = await buy({ token: ctx.customer, items, couponCode: "HALF" });
+  assert.equal(order.body.order.total, 300 + 600);
+  const second = await buy({ token: ctx.customer, items, couponCode: "HALF" });
+  assert.equal(second.body.code, "COUPON");
+  const stock = await stockOf(ctx.mug);
+  await call("post", `/orders/${order.body.order.id}/cancel`, { token: ctx.customer }).expect(200);
+  await call("post", `/orders/${order.body.order.id}/cancel`, { token: ctx.customer }).expect(409);
+  assert.equal(await stockOf(ctx.mug), stock + 1);
+  assert.equal((await buy({ token: ctx.customer, items, couponCode: "HALF" })).status, 201);
+});
+
+test("card order: only a signed webhook with the right amount confirms it", { skip }, async () => {
+  const res = await buy({ email: "card@example.com", items: [{ product: ctx.mug, quantity: 1 }], paymentMethod: "stripe" });
+  assert.equal(res.body.checkoutUrl, "https://checkout.stripe.test/pay");
+  assert.equal(res.body.order.status, "pending");
+  const { id } = res.body.order;
+  const payment = await Payment.findOne({ order: id });
+  await call("patch", `/admin/orders/${id}/status`, { token: ctx.admin, body: { status: "confirmed" } }).expect(409);
+
+  const session = { payment_status: "paid", metadata: { orderId: id, paymentId: String(payment._id) }, payment_intent: "pi_1", currency: "usd" };
+  await sendWebhook("checkout.session.completed", { ...session, amount_total: 1 });
+  assert.equal((await Order.findById(id)).paymentStatus, "pending");
+  assert.equal((await sendWebhook("checkout.session.completed", { ...session, amount_total: payment.amount })).status, 200);
+  assert.equal((await sendWebhook("checkout.session.completed", { ...session, amount_total: payment.amount })).status, 200); // Stripe repeats itself
+  const paid = await Order.findById(id);
+  assert.deepEqual([paid.status, paid.paymentStatus], ["confirmed", "paid"]);
+  assert.equal(await Notification.countDocuments({ title: `New order ${paid.orderNumber}` }), 1);
+  ctx.cardOrder = { id, total: payment.amount };
+});
+
+test("refunds: never more than was paid, and a repeated click refunds once", { skip }, async () => {
+  const { id, total } = ctx.cardOrder;
+  const refund = (amount, key) => call("post", `/admin/orders/${id}/refund`, { token: ctx.admin, body: { amount, key, reason: "Test" } });
+  const key = newKey();
+  await refund(200, key).expect(201);
+  await refund(200, key).expect(201);
+  assert.equal(ctx.refunds.length, 1);
+  await refund(total, newKey()).expect(409);
+  const race = await Promise.all([refund(total - 200, newKey()), refund(total - 200, newKey())]);
+  assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
+  assert.equal((await Order.findById(id)).paymentStatus, "refunded");
+  await sendWebhook("charge.refunded", { payment_intent: "pi_1", amount_refunded: total });
+  assert.equal((await Payment.findOne({ order: id })).refundedAmount, total);
+});
+
+test("unpaid card orders give their stock back when payment expires or can't start", { skip }, async () => {
+  const items = [{ product: ctx.mug, quantity: 1 }];
+  const stock = await stockOf(ctx.mug);
+  const res = await buy({ email: "late@example.com", items, paymentMethod: "stripe" });
+  assert.equal(await stockOf(ctx.mug), stock - 1);
+  const expired = { metadata: { orderId: res.body.order.id } };
+  assert.equal((await sendWebhook("checkout.session.expired", expired)).status, 200);
+  assert.equal((await sendWebhook("checkout.session.expired", expired)).status, 200);
+  assert.equal(await stockOf(ctx.mug), stock);
+
+  ctx.stripeDown = true;
+  assert.equal((await buy({ email: "down@example.com", items, paymentMethod: "stripe" })).status, 502);
+  ctx.stripeDown = false;
+  assert.equal(await stockOf(ctx.mug), stock);
+});
+
+test("shipping, delivery, review, return and refund", { skip }, async () => {
+  const { id } = ctx.order;
+  const move = (body) => call("patch", `/admin/orders/${id}/status`, { token: ctx.admin, body });
+  const order = (await call("get", `/orders/${id}`, { token: ctx.customer })).body.order;
+  const returnBody = { orderId: id, items: [{ orderItem: order.items[0]._id, quantity: 1 }], reason: "damaged" };
+
+  await move({ status: "delivered" }).expect(409); // no skipping steps
+  await move({ status: "processing" }).expect(200);
+  await move({ status: "shipped" }).expect(422); // needs tracking
+  await call("post", `/orders/${id}/cancel`, { token: ctx.customer }).expect(409);
+  await move({ status: "shipped", tracking: { carrier: "DHL", number: "123" } }).expect(200);
+  await call("post", "/returns", { token: ctx.customer, body: returnBody }).expect(409);
+  await call("post", `/products/${ctx.mug}/reviews`, { token: ctx.customer, body: { rating: 5 } }).expect(403);
+  await move({ status: "delivered" }).expect(200);
+  assert.equal((await Order.findById(id)).paymentStatus, "paid", "cash is collected at the door");
+
+  await call("post", `/products/${ctx.mug}/reviews`, { token: ctx.customer, body: { rating: 4, comment: "Good" } }).expect(201);
+  assert.equal((await Product.findById(ctx.mug)).ratingAverage, 4);
+
+  // Two mugs were bought. Three requests at once may return two between them.
+  const results = await Promise.all([1, 2, 3].map(() => call("post", "/returns", { token: ctx.customer, body: returnBody })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 201, 409]);
+  const returnId = results.find((r) => r.status === 201).body.return._id;
+  const step = (body) => call("patch", `/admin/returns/${returnId}`, { token: ctx.admin, body });
+  const stock = await stockOf(ctx.mug);
+  await step({ status: "refunded" }).expect(409);
+  await step({ status: "approved" }).expect(200);
+  await step({ status: "received", restock: true }).expect(200);
+  assert.equal(await stockOf(ctx.mug), stock + 1);
+  await step({ status: "refunded" }).expect(200);
+  assert.equal((await Payment.findOne({ order: id })).refundedAmount, 1000);
+});
+
+test("stock can't go below zero, and every change is recorded", { skip }, async () => {
+  const adjust = (change, type) => call("post", `/admin/inventory/${ctx.mug}/adjust`, { token: ctx.admin, body: { change, type } });
+  await adjust(-9999, "correction").expect(409);
+  await adjust(5, "restock").expect(200);
+  const [sum] = await InventoryMovement.aggregate([{ $match: { product: new mongoose.Types.ObjectId(ctx.mug) } }, { $group: { _id: null, total: { $sum: "$change" } } }]);
+  assert.equal(sum.total, await stockOf(ctx.mug), "movements add up to the stock level");
+});
+
+test("back-in-stock emails: asked for once, sent once, and only when it is really back", { skip }, async () => {
+  const [mug] = await Product.create([{ name: "Rare bowl", slug: "rare-bowl", description: "Rare.", price: 900, sku: "RARE-1", category: (await Product.findById(ctx.mug)).category, specs: [{ label: "Size", value: "12 cm" }] }]);
+  const ask = (body, token) => call("post", `/products/${mug._id}/stock-alert`, { body, token });
+  await ask({ email: "not an address" }).expect(422);
+  await ask({}).expect(422);
+  await ask({ email: "Wait@Example.com" }).expect(201);
+  await ask({ email: "wait@example.com" }).expect(201);
+  await ask({ email: "someone-else@example.com" }, ctx.customer).expect(201); // a signed-in customer uses their own address
+  assert.deepEqual((await StockAlert.find().sort({ email: 1 }).lean()).map((a) => a.email).includes("someone-else@example.com"), false);
+  assert.equal(await StockAlert.countDocuments(), 2);
+  assert.equal(await sendStockAlerts(), 0, "still sold out");
+
+  await Product.updateOne({ _id: mug._id }, { $set: { stock: 3 } });
+  const sent = await Promise.all([sendStockAlerts(), sendStockAlerts()]);
+  assert.equal(sent[0] + sent[1], 2, "two runs at once still write once to each person");
+  assert.equal(await StockAlert.countDocuments(), 0);
+  assert.equal(await Notification.countDocuments({ audience: "user", type: "stock" }), 1);
+  await ask({ email: "wait@example.com" }).expect(409); // it can simply be ordered
+
+  const byId = await call("get", `/products?ids=${mug._id},${ctx.mug}`).expect(200);
+  assert.equal(byId.body.products.length, 2);
+  assert.equal(byId.body.products.find((p) => p.slug === "rare-bowl").specs[0].value, "12 cm");
+  await call("get", "/products?ids=nonsense").expect(422);
+  await Product.updateOne({ _id: mug._id }, { $set: { isArchived: true } });
+  assert.equal((await call("get", `/products?ids=${mug._id}`).expect(200)).body.products.length, 0);
+});
+
+test("staff: access changes apply at once, and the last super admin is protected", { skip }, async () => {
+  const created = await call("post", "/admin/staff", { token: ctx.admin, body: { name: "Sam", email: "sam@example.com", role: "manager" } }).expect(201);
+  const boss = await User.findOne({ email: "boss@example.com" });
+  await call("patch", `/admin/staff/${boss._id}`, { token: ctx.admin, body: { role: "manager" } }).expect(409);
+  const before = (await User.findById(created.body.staff._id)).tokenVersion;
+  await call("patch", `/admin/staff/${created.body.staff._id}`, { token: ctx.admin, body: { role: "order_staff" } }).expect(200);
+  assert.equal((await User.findById(created.body.staff._id)).tokenVersion, before + 1);
+  await call("patch", `/admin/customers/${created.body.staff._id}`, { token: ctx.admin, body: { isActive: false } }).expect(404);
+});
+
+test("reports, exports, settings and the audit log", { skip }, async () => {
+  const dash = await call("get", "/admin/dashboard?days=7", { token: ctx.admin }).expect(200);
+  assert.ok(dash.body.revenue.total > 0);
+  assert.equal(dash.body.revenue.series.reduce((s, d) => s + d.revenue, 0), dash.body.revenue.total);
+  assert.ok((await call("get", "/admin/reports?days=7", { token: ctx.admin }).expect(200)).body.topProducts.length);
+  const csv = await call("get", "/admin/reports/orders.csv?days=7", { token: ctx.admin }).expect(200);
+  assert.match(csv.text, /"Order","Date"/);
+  await call("patch", "/admin/settings", { token: ctx.admin, body: { storeName: "Shelf" } }).expect(200);
+  assert.equal((await call("get", "/settings")).body.settings.storeName, "Shelf");
+  for (const path of ["/admin/orders?q=ada", "/admin/customers?q=ada", "/admin/payments", "/admin/returns", "/admin/inventory/movements", "/admin/reviews", "/admin/audit-logs", "/admin/staff", "/admin/coupons", "/notifications"]) {
+    await call("get", path, { token: ctx.admin }).expect(200);
+  }
+  assert.ok(await AuditLog.exists({ action: "refund.create" }));
+  await assert.rejects(AuditLog.deleteMany({}), /cannot be changed/);
+});
+
+test("a customer can export their data and delete the account; orders keep their record", { skip }, async () => {
+  const exported = await call("get", "/account/export", { token: ctx.customer }).expect(200);
+  assert.ok(exported.body.orders.length >= 2);
+  const remove = () => call("post", "/account/delete", { token: ctx.customer, body: { password: PASSWORD } });
+  await remove().expect(409); // one order is still open
+  const open = await Order.findOne({ user: ctx.customerId, status: "confirmed" });
+  await call("post", `/orders/${open._id}/cancel`, { token: ctx.customer }).expect(200);
+  await remove().expect(200);
+  await call("get", "/auth/me", { token: ctx.customer }).expect(401);
+  assert.equal(await User.countDocuments({ email: "ada@example.com" }), 0);
+  assert.ok(await Order.exists({ user: ctx.customerId }));
+});

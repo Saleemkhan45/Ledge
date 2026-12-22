@@ -1,0 +1,49 @@
+{
+  "name": "ecommerce-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon server.js",
+    "start": "node server.js",
+    "seed": "node src/scripts/seed.js",
+    "test:email": "node src/scripts/testEmail.js",
+    "test:images": "node src/scripts/testImages.js",
+    "seed:refresh": "node src/scripts/refreshDemo.js",
+    "create-admin": "node src/scripts/createAdmin.js",
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "test:integration": "node --test --test-concurrency=1 \"tests/integration/*.test.js\"",
+    "lint": "oxlint ."
+  },
+  "nodemonConfig": {
+    "watch": [
+      "src",
+      "server.js",
+      ".env"
+    ],
+    "ext": "js,json"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.12.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "express-validator": "^7.3.2",
+    "google-auth-library": "^11.4.1",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.13.6",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.10",
+    "qrcode": "^1.5.4",
+    "stripe": "^23.4.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "oxlint": "^1.98.0",
+    "supertest": "^7.3.2"
+  }
+}

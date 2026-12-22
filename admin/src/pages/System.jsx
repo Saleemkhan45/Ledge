@@ -1,0 +1,211 @@
+import { CreditCard, Mail, MessageSquare, Package, RotateCcw, ShoppingBag } from "lucide-react";
+import { useState } from "react";
+import toast from "react-hot-toast";
+import { Link } from "react-router-dom";
+import { Button, Check, Dialog, Facts, Field, Figures, Filters, formatTime, Lead, Nothing, Page, Pages, Panel, Ranking, Ready, SaveBar, Table, Tag } from "../components/ui.jsx";
+import { useAction, useCan, useFilters, useForm, useMoney } from "../hooks.js";
+import { errorMessage, useReadQuery, useTextMutation } from "../services/api.js";
+import { RangeSelect } from "./Dashboard.jsx";
+import { MessageForm } from "./People.jsx";
+
+export function Reports() {
+  const money = useMoney();
+  const [filters, set] = useFilters();
+  const days = filters.days || "30";
+  const query = useReadQuery({ url: "/admin/reports", days });
+  const [getText, { isLoading }] = useTextMutation();
+  const download = async () => {
+    try {
+      const url = URL.createObjectURL(new Blob([await getText({ url: "/admin/reports/orders.csv", days }).unwrap()], { type: "text/csv" }));
+      Object.assign(document.createElement("a"), { href: url, download: `orders-last-${days}-days.csv` }).click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+  return (
+    <Page title="Reports" actions={<><RangeSelect value={days} onChange={(v) => set({ days: v })} /><Button variant="plain" busy={isLoading} onClick={download}>Download orders (CSV)</Button></>}>
+      <Ready query={query}>
+        {(data) => (
+          <div className="grid gap-5">
+            <Panel>
+              <Figures rows={[
+                ["Money received", money(data.netRevenue), "Minus refunds"],
+                ["Orders placed", data.totals.orders, data.totals.cancelled ? `${data.totals.cancelled} more ${data.totals.cancelled === 1 ? "was" : "were"} cancelled` : "None were cancelled"],
+                ["Value of those orders", money(data.totals.value)],
+                ["Average order", money.round(data.totals.average)],
+              ]} />
+            </Panel>
+            <div className="grid items-start gap-5 lg:grid-cols-2">
+              <Panel title="Best-selling products">
+                <Ranking empty="Nothing sold in this period." rows={data.topProducts.map((p) => ({ key: p._id, name: p.name, note: `${p.units} sold`, value: money(p.sales), size: p.sales }))} />
+                {data.topProducts.length > 0 && <p className="mt-5 text-sm text-ink-soft">Sales before discounts.</p>}
+              </Panel>
+              <div className="grid gap-5">
+                <Panel title="Customers who ordered the most">
+                  <Ranking empty="No orders in this period." rows={data.topCustomers.map((c) => ({ key: c._id, name: c._id, note: `${c.orders} ${c.orders === 1 ? "order" : "orders"}`, value: money(c.spent), size: c.spent }))} />
+                </Panel>
+                <Panel title="Inside the order value">
+                  <Facts rows={[["Discounts given", money(data.totals.discount)], ["Delivery fees", money(data.totals.shipping)], ["Tax", money(data.totals.tax)]]} />
+                </Panel>
+              </div>
+            </div>
+          </div>
+        )}
+      </Ready>
+    </Page>
+  );
+}
+
+const SERVICES = { cardPayments: "Card payments", googleSignIn: "Google sign-in", imageUpload: "Image upload", email: "Email" };
+
+/** A heading and what it's for on the left, its fields on the right. */
+const Group = ({ title, about, children }) => (
+  <section className="grid gap-x-10 gap-y-5 p-5 sm:p-6 xl:grid-cols-[13rem_1fr]">
+    <div><h2>{title}</h2><p className="mt-1.5 text-sm text-ink-soft">{about}</p></div>
+    <div className="grid gap-5">{children}</div>
+  </section>
+);
+
+function SettingsForm({ settings }) {
+  const money = useMoney();
+  const [run, busy] = useAction();
+  const form = useForm({
+    ...settings, shippingFee: money.toText(settings.shippingFee), freeShippingThreshold: settings.freeShippingThreshold ? money.toText(settings.freeShippingThreshold) : "", taxRateBps: String(settings.taxRateBps / 100),
+  });
+  const submit = async (e) => {
+    e.preventDefault();
+    const v = form.values;
+    const shippingFee = money.toMinor(v.shippingFee) ?? 0;
+    const freeShippingThreshold = money.toMinor(v.freeShippingThreshold) ?? 0;
+    const taxRateBps = Math.round(Number(v.taxRateBps || 0) * 100);
+    const errors = {};
+    if (Number.isNaN(shippingFee)) errors.shippingFee = "Enter an amount.";
+    if (Number.isNaN(freeShippingThreshold)) errors.freeShippingThreshold = "Enter an amount, or leave this empty.";
+    if (!(taxRateBps >= 0 && taxRateBps <= 10_000)) errors.taxRateBps = "Enter a percentage from 0 to 100.";
+    if (Object.keys(errors).length) return form.showErrors(errors);
+    const { storeName, supportEmail, announcement, codEnabled } = v;
+    if (await run({ url: "/admin/settings", method: "PATCH", body: { storeName, supportEmail, announcement, codEnabled, shippingFee, freeShippingThreshold, taxRateBps, returnWindowDays: Number(v.returnWindowDays) } }, "Settings saved.", form.fail)) form.saved();
+  };
+  return (
+    <form noValidate onSubmit={submit}>
+      <div className="panel divide-y divide-line">
+        <Group title="Your store" about="How customers see and reach you.">
+          <Field label="Store name" {...form.field("storeName")} maxLength={40} />
+          <Field label="Support email" optional type="email" hint="Shown on the contact page and on receipts." {...form.field("supportEmail")} />
+          <Field label="Announcement" optional hint="A line at the top of every page in the store." {...form.field("announcement")} maxLength={140} />
+        </Group>
+        <Group title="Delivery" about="Added to the order at checkout.">
+          <div className="grid items-start gap-5 sm:grid-cols-2">
+            <Field label={`Delivery fee (${money.currency})`} inputMode="decimal" {...form.field("shippingFee")} />
+            <Field label={`Free from (${money.currency})`} optional inputMode="decimal" {...form.field("freeShippingThreshold")} />
+          </div>
+        </Group>
+        <Group title="Payment and returns" about="What applies to every new order.">
+          <div className="grid items-start gap-5 sm:grid-cols-2">
+            <Field label="Tax (%)" inputMode="decimal" hint="Added to the price of the items." {...form.field("taxRateBps")} />
+            <Field label="Days to return" type="number" min="0" {...form.field("returnWindowDays")} />
+          </div>
+          <Check label="Offer cash on delivery" {...form.check("codEnabled")} />
+        </Group>
+      </div>
+      <SaveBar form={form} busy={busy} action="Save settings" />
+    </form>
+  );
+}
+
+export function SettingsPage() {
+  const query = useReadQuery({ url: "/admin/settings" });
+  return (
+    <Page title="Settings">
+      <Ready query={query}>
+        {({ settings, services }) => (
+          <div className="grid items-start gap-5 lg:grid-cols-[1fr_19rem]">
+            <SettingsForm settings={settings} />
+            <Panel title="Connected services">
+              <Facts rows={Object.entries(SERVICES).map(([key, name]) => [name, services[key] ? <Tag key={key} tone="forest">Connected</Tag> : <Tag key={key}>Not connected</Tag>])} />
+              <p className="mt-5 border-t border-line pt-4 text-sm text-ink-soft">Their keys are set in the server&apos;s environment, never here. The README explains how.</p>
+            </Panel>
+          </div>
+        )}
+      </Ready>
+    </Page>
+  );
+}
+
+const AREAS = [["auth", "Sign-ins"], ["product", "Products"], ["category", "Categories"], ["inventory", "Inventory"], ["order", "Orders"], ["refund", "Refunds"], ["return", "Returns"], ["customer", "Customers"], ["coupon", "Coupons"], ["staff", "Staff"], ["settings", "Settings"], ["report", "Reports"], ["notification", "Messages"], ["review", "Reviews"]];
+const AMOUNTS = ["price", "compareAtPrice", "shippingFee", "freeShippingThreshold", "minSubtotal", "maxDiscount", "amount"];
+const LABELS = { compareAtPrice: "Price before reduction", shippingFee: "Delivery fee", freeShippingThreshold: "Free delivery from", taxRateBps: "Tax", minSubtotal: "Minimum order", maxDiscount: "Largest discount", isActive: "Published or active", isFeatured: "Featured", codEnabled: "Cash on delivery", lowStockThreshold: "Low stock from", returnWindowDays: "Days to return" };
+/** "storeName" -> "Store name" */
+const showField = (field) => LABELS[field] || field.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
+const showValue = (v, field, money) => (typeof v === "number" && AMOUNTS.includes(field) ? money(v) : typeof v === "number" && field === "taxRateBps" ? `${v / 100}%` : typeof v === "boolean" ? (v ? "yes" : "no") : v === null || v === "" ? "empty" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const actionName = (action) => action.replace(/^auth\./, "").replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+export function AuditLog() {
+  const money = useMoney();
+  const [filters, set] = useFilters();
+  const query = useReadQuery({ url: "/admin/audit-logs", ...filters });
+  return (
+    <Page title="Audit log" intro="Who did what in the admin area. Entries can't be edited or deleted here.">
+      <Filters filters={filters} set={set} selects={[{ name: "action", label: "Area", options: AREAS.map(([v, t]) => [`${v}.`, t]) }]} />
+      <Ready query={query}>
+        {(data) => (
+          <>
+            <Table caption="Audit log" rows={data.logs} empty="No entries." columns={[
+              { head: "Action", cell: (l) => <Lead title={actionName(l.action)}>{formatTime(l.createdAt)}</Lead> },
+              { head: "Details", wide: true, cell: (l) => (
+                <>
+                  {l.summary}
+                  {l.changes && Object.entries(l.changes).map(([field, { from, to }]) => <span key={field} className="block text-sm text-ink-soft wrap-anywhere">{showField(field)}: {showValue(from, field, money)} to {showValue(to, field, money)}</span>)}
+                </>
+              ) },
+              { head: "Who", cell: (l) => <span className="wrap-anywhere">{l.actorEmail || "System"}</span> },
+              { head: "IP address", minor: true, cell: (l) => <span className="text-ink-soft">{l.ip}</span> },
+            ]} />
+            <Pages data={data} one="entry" many="entries" onPage={(page) => set({ page })} />
+          </>
+        )}
+      </Ready>
+    </Page>
+  );
+}
+
+const KINDS = { order: ShoppingBag, return: RotateCcw, stock: Package, payment: CreditCard, message: MessageSquare, contact: Mail };
+
+export function Notifications() {
+  const can = useCan();
+  const query = useReadQuery({ url: "/notifications" });
+  const [run, busy] = useAction();
+  const [writing, setWriting] = useState(false);
+  return (
+    <Page title="Notifications" actions={
+      <>
+        {query.data?.unread > 0 && <Button variant="plain" busy={busy} onClick={() => run({ url: "/notifications/read" })}>Mark all as read</Button>}
+        {can("notifications.send") && <Button onClick={() => setWriting(true)}>Message all customers</Button>}
+      </>
+    }>
+      <Ready query={query}>
+        {({ notifications }) => (notifications.length ? (
+          <ul className="panel divide-y divide-line">
+            {notifications.map((n) => {
+              const Icon = KINDS[n.type] || Mail;
+              return (
+                <li key={n._id} className="relative flex gap-4 px-5 py-4 transition-colors hover:bg-ivory">
+                  <span aria-hidden="true" className={`flex size-10 shrink-0 items-center justify-center rounded-full ${n.isRead ? "bg-sand text-ink-soft" : "bg-forest text-white"}`}><Icon size={18} strokeWidth={1.75} /></span>
+                  <div className="min-w-0 grow sm:flex sm:justify-between sm:gap-6">
+                    <div className="min-w-0 wrap-anywhere">
+                      <p className={n.isRead ? "" : "font-medium"}>{n.link ? <Link className="underline-offset-4 after:absolute after:inset-0 hover:underline" to={n.link}>{n.title}</Link> : n.title}{!n.isRead && <span className="sr-only"> (unread)</span>}</p>
+                      {n.body && <p className="mt-0.5 max-w-prose whitespace-pre-line text-ink-soft">{n.body}</p>}
+                    </div>
+                    <p className="shrink-0 text-sm text-ink-soft max-sm:mt-1">{formatTime(n.createdAt)}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <Nothing title="All quiet">New orders, returns and stock warnings appear here.</Nothing>)}
+      </Ready>
+      <Dialog open={writing} onClose={() => setWriting(false)} title="Message all customers"><MessageForm onDone={() => setWriting(false)} /></Dialog>
+    </Page>
+  );
+}
