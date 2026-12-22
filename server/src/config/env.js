@@ -6,15 +6,19 @@ const raw = process.env;
 const flag = (value, fallback) => (value === undefined || value === "" ? fallback : value === "true");
 const trimUrl = (value, fallback) => (value || fallback).replace(/\/+$/, "");
 
+// On Vercel the shop, the admin (under /admin) and the API share the project's address, so it needn't be typed in.
+const vercelSite = raw.VERCEL_PROJECT_PRODUCTION_URL ? `https://${raw.VERCEL_PROJECT_PRODUCTION_URL}` : "";
+
 export const env = Object.freeze({
   nodeEnv: raw.NODE_ENV || "development",
-  isProd: raw.NODE_ENV === "production",
+  // Vercel's live site counts as production without NODE_ENV, which would also skip the build tools while installing.
+  isProd: raw.NODE_ENV === "production" || raw.VERCEL_ENV === "production",
   isTest: raw.NODE_ENV === "test",
   port: Number(raw.PORT) || 5000,
   mongoUri: raw.MONGO_URI || "",
-  clientUrl: trimUrl(raw.CLIENT_URL, "http://localhost:5173"),
-  adminUrl: trimUrl(raw.ADMIN_URL, "http://localhost:5174"),
-  apiUrl: trimUrl(raw.API_URL, "http://localhost:5000"),
+  clientUrl: trimUrl(raw.CLIENT_URL || vercelSite, "http://localhost:5173"),
+  adminUrl: trimUrl(raw.ADMIN_URL || (vercelSite && `${vercelSite}/admin`), "http://localhost:5174"),
+  apiUrl: trimUrl(raw.API_URL || vercelSite, "http://localhost:5000"),
   currency: (raw.STORE_CURRENCY || "PKR").toUpperCase(),
   timezone: raw.STORE_TIMEZONE || "UTC",
   accessSecret: raw.JWT_ACCESS_SECRET || "",
@@ -22,7 +26,7 @@ export const env = Object.freeze({
   mfaKey: raw.MFA_ENCRYPTION_KEY || "",
   adminMfaRequired: flag(raw.ADMIN_MFA_REQUIRED, true),
   cookieSameSite: raw.COOKIE_SAMESITE || "lax",
-  trustProxy: Number(raw.TRUST_PROXY) || 0,
+  trustProxy: Number(raw.TRUST_PROXY) || (raw.VERCEL ? 1 : 0),
   rateLimitMax: Number(raw.RATE_LIMIT_MAX) || 600,
   google: { id: raw.GOOGLE_CLIENT_ID || "", secret: raw.GOOGLE_CLIENT_SECRET || "" },
   cloudinary: {
@@ -39,6 +43,15 @@ export const env = Object.freeze({
     password: (raw.SMTP_PASSWORD || "").replace(/\s/g, ""), // Google shows app passwords in four groups with spaces
   },
 });
+
+/** Browsers send only the origin ("https://site"), so an address with a path such as /admin is compared by its origin. */
+export const originOf = (url) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
+  }
+};
 
 export const features = Object.freeze({
   stripe: Boolean(env.stripe.secretKey && env.stripe.webhookSecret),

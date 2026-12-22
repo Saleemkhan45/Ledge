@@ -177,4 +177,18 @@ Without `MONGO_TEST_URI` they are skipped.
 6. Before you run more than one copy of the server, move the rate limits to a shared store such as Redis. They are kept in memory now.
 7. Have the privacy policy, terms and returns policy checked. The texts included are drafts.
 
+### On Vercel
+
+`vercel.json` puts everything on one address: the shop at `/`, the admin at `/admin`, the API at `/api` (one function, `api/index.js`, in Mumbai near the Atlas cluster) and the pictures at `/media`. Because it is one address, sign-in cookies work without extra settings, and `CLIENT_URL`, `ADMIN_URL`, `API_URL` and `TRUST_PROXY` are filled in from the project's address.
+
+1. In Vercel, import the GitHub repository and keep the settings it reads from `vercel.json`.
+2. Under Environment Variables add the values from `server/.env` except `PORT`, `MONGO_TEST_URI`, the three addresses and `NODE_ENV`. Vercel counts its live site as production by itself. Keep `MFA_ENCRYPTION_KEY` the same as on your computer: it unlocks the two-step login of accounts that already exist.
+3. In Atlas, under Network Access, allow `0.0.0.0/0`. Vercel's servers don't have fixed IP addresses.
+
+Every push to `main` puts a new version online. Things that work differently from a long-running server:
+
+- A request may carry at most 4.5 MB, so the admin uploads one picture at a time and makes big photos smaller first.
+- The five-minute chores (stale card payments, stock alerts that failed) run along with visitors instead of on a timer.
+- Rate limits are counted per running copy, so they are looser.
+
 Never commit `.env` files. `.gitignore` already excludes them.

@@ -2,6 +2,7 @@ import Product from "../models/Product.js";
 import StockAlert from "../models/StockAlert.js";
 import { emails } from "./emailService.js";
 import { notifyUser } from "./notificationService.js";
+import { inBackground } from "../utils/background.js";
 
 /**
  * Emails everyone who waits for a product that is in stock again. It looks at the stock itself, so it doesn't matter
@@ -31,4 +32,4 @@ export async function sendStockAlerts() {
 
 /** For after a request: the answer doesn't wait for the emails. */
 export const sendStockAlertsSoon = () =>
-  sendStockAlerts().catch((error) => console.error(JSON.stringify({ level: "error", message: "Stock alerts failed", reason: error.message })));
+  inBackground(sendStockAlerts().catch((error) => console.error(JSON.stringify({ level: "error", message: "Stock alerts failed", reason: error.message }))));

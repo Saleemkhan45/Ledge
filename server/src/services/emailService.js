@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
 import { env, features } from "../config/env.js";
 import { getSettings } from "../models/Settings.js";
+import { inBackground } from "../utils/background.js";
 import { escapeHtml, money } from "../utils/format.js";
 
 const isLocal = /^(localhost|127\.0\.0\.1)$/.test(env.smtp.host);
@@ -68,12 +69,14 @@ export const sendTestEmail = (to) =>
 
 /** Email must never undo or delay a completed order, so failures are logged and not thrown. Resolves to whether it was sent. */
 export function sendEmail(message) {
-  return deliver(message).then(
-    () => true,
-    (error) => {
-      console.error(JSON.stringify({ level: "error", message: "Email failed", subject: message.subject, reason: explainEmailProblem(error) }));
-      return false;
-    }
+  return inBackground(
+    deliver(message).then(
+      () => true,
+      (error) => {
+        console.error(JSON.stringify({ level: "error", message: "Email failed", subject: message.subject, reason: explainEmailProblem(error) }));
+        return false;
+      }
+    )
   );
 }
 

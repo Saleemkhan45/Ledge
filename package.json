@@ -1,6 +1,7 @@
 {
   "name": "ecommerce-platform",
   "private": true,
+  "type": "module",
   "scripts": {
     "setup": "npm install && npm --prefix server install && npm --prefix client install && npm --prefix admin install",
     "dev": "concurrently -k -n api,store,admin -c blue,magenta,green \"npm --prefix server run dev\" \"npm --prefix client run dev\" \"npm --prefix admin run dev\"",
@@ -9,5 +10,8 @@
   },
   "devDependencies": {
     "concurrently": "^10.1.0"
+  },
+  "dependencies": {
+    "@vercel/functions": "^4.0.7"
   }
 }

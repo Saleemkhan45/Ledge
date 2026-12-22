@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 import AppError from "../utils/AppError.js";
-import { env } from "../config/env.js";
+import { env, originOf } from "../config/env.js";
 
 export function requestId(req, res, next) {
   req.id = crypto.randomUUID();
@@ -38,7 +38,7 @@ export function rejectOperators(req, res, next) {
  */
 export function requireTrustedClient(req, res, next) {
   const audience = req.get("X-Client");
-  const expected = { storefront: env.clientUrl, admin: env.adminUrl }[audience];
+  const expected = originOf({ storefront: env.clientUrl, admin: env.adminUrl }[audience]);
   const origin = req.get("Origin");
   if (!expected || (origin && origin !== expected)) {
     return next(new AppError(403, "This request didn't come from a trusted page.", "UNTRUSTED_ORIGIN"));

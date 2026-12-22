@@ -56,16 +56,46 @@ export function Products() {
   );
 }
 
+/** Big photos, such as those from a phone, are made smaller in the browser so they fit in one request. */
+async function shrink(file) {
+  if (file.size <= 3.5 * 1024 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
+    return blob ? new File([blob], `${file.name.replace(/\.\w+$/, "")}.jpg`, { type: "image/jpeg" }) : file;
+  } catch {
+    return file; // the server explains what's wrong with it
+  }
+}
+
 function Images({ images, onChange }) {
-  const [run, busy] = useAction();
+  const [run] = useAction();
+  const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState("");
   const [isOver, setOver] = useState(false);
+  // One picture per request: the hosting accepts about 4.5 MB per request.
   const upload = async (files) => {
     if (!files.length) return;
-    const body = new FormData();
-    for (const file of files) body.append("images", file);
-    const result = await run({ url: "/admin/products/images", body });
-    if (result) onChange([...images, ...result.images]);
+    setBusy(true);
+    const added = [];
+    try {
+      for (const file of files) {
+        const body = new FormData();
+        body.append("images", await shrink(file));
+        const result = await run({ url: "/admin/products/images", body });
+        if (!result) break;
+        added.push(...result.images);
+      }
+    } finally {
+      setBusy(false);
+      if (added.length) onChange([...images, ...added]);
+    }
   };
   const move = (i, by) => {
     const next = [...images];
@@ -105,7 +135,7 @@ function Images({ images, onChange }) {
             className={`flex h-full min-h-44 cursor-pointer flex-col items-center justify-center gap-3 rounded-ui border border-dashed p-4 text-center transition-colors focus-within:outline-2 focus-within:outline-forest ${isOver ? "border-forest bg-tint-forest" : "border-ink/35 hover:border-ink hover:bg-ivory"} ${busy ? "opacity-50" : ""}`}
           >
             <ImagePlus size={24} strokeWidth={1.5} aria-hidden="true" />
-            <span className="font-medium">{busy ? "Uploading…" : "Add pictures"}<span className="block text-sm font-normal text-ink-soft">JPEG, PNG or WebP, up to 5 MB each</span></span>
+            <span className="font-medium">{busy ? "Uploading…" : "Add pictures"}<span className="block text-sm font-normal text-ink-soft">JPEG, PNG or WebP. Big photos are made smaller for you.</span></span>
             <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" disabled={busy} onChange={(e) => { const files = [...e.target.files]; e.target.value = ""; upload(files); }} />
           </label>
         </li>

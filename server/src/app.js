@@ -5,7 +5,7 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import mongoose from "mongoose";
-import { env } from "./config/env.js";
+import { env, originOf } from "./config/env.js";
 import { stripeWebhook } from "./controllers/shopController.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { apiLimiter, rejectOperators, requestId, requestLog } from "./middleware/security.js";
@@ -22,7 +22,7 @@ app.use(requestId, requestLog);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(
   cors({
-    origin: [env.clientUrl, env.adminUrl],
+    origin: [...new Set([env.clientUrl, env.adminUrl].map(originOf))],
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Authorization", "Content-Type", "X-Client"],

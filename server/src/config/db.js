@@ -2,9 +2,12 @@ import mongoose from "mongoose";
 
 mongoose.set("strictQuery", true);
 
+// On Vercel many short-lived copies of the server may run at once, and each keeps its own connections.
+const serverless = Boolean(process.env.VERCEL);
+
 async function openDb(uri) {
   // A few connections stay open, so the first visitor after a quiet hour doesn't wait for new ones.
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10_000, minPoolSize: 5 });
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10_000, minPoolSize: serverless ? 0 : 5, maxPoolSize: serverless ? 5 : 100 });
   const hello = await mongoose.connection.db.admin().command({ hello: 1 });
   if (!hello.setName && hello.msg !== "isdbgrid") {
     throw new Error(
@@ -12,7 +15,8 @@ async function openDb(uri) {
     );
   }
   // Unique indexes guard SKUs, transaction IDs and idempotency keys, so wait for them before taking traffic.
-  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
+  // A serverless copy starts for a waiting visitor; the indexes already exist from the long-running server, and Mongoose still checks them in the background.
+  if (!serverless) await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 }
 
 /** Connects, and tries again while the network is slow. Other problems, such as a wrong password, won't get better by waiting. */
