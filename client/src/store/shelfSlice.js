@@ -36,11 +36,14 @@ const shelfSlice = createSlice({
     compareCleared(state) {
       state.compare = [];
     },
-    savedForLater(state, { payload: { product, quantity } }) {
-      state.later = [{ product, quantity }, ...state.later.filter((i) => i.product !== product)].slice(0, 50);
+    /** `label` names the chosen option, such as "Oak / Large". */
+    savedForLater(state, { payload: { product, variant = null, label = "", quantity } }) {
+      const same = (i) => i.product === product && (i.variant || null) === variant;
+      state.later = [{ product, variant, label, quantity }, ...state.later.filter((i) => !same(i))].slice(0, 50);
     },
-    laterRemoved(state, { payload }) {
-      state.later = state.later.filter((i) => i.product !== payload);
+    /** Takes `{ product, variant }`. */
+    laterRemoved(state, { payload: { product, variant = null } }) {
+      state.later = state.later.filter((i) => !(i.product === product && (i.variant || null) === variant));
     },
     /** After signing out, the next person at this computer shouldn't see what was looked at. */
     looksForgotten: (state) => ({ ...state, recent: [], compare: [] }),

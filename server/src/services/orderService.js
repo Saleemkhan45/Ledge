@@ -2,7 +2,7 @@ import Cart from "../models/Cart.js";
 import Coupon from "../models/Coupon.js";
 import Order from "../models/Order.js";
 import Payment from "../models/Payment.js";
-import Product from "../models/Product.js";
+import Product, { variantLabel } from "../models/Product.js";
 import { getSettings } from "../models/Settings.js";
 import AppError from "../utils/AppError.js";
 import { env, features } from "../config/env.js";
@@ -16,14 +16,15 @@ import { notifyStaff, notifyUser } from "./notificationService.js";
 import { emails } from "./emailService.js";
 import { money } from "../utils/format.js";
 
-/** Joins repeated products into one line, so stock is checked against the full quantity. */
+/** Joins repeated products (and options) into one line, so stock is checked against the full quantity. */
 function mergeItems(items) {
   const totals = new Map();
-  for (const { product, quantity } of items) {
-    const id = String(product);
-    totals.set(id, Math.min(99, (totals.get(id) || 0) + quantity));
+  for (const { product, variant, quantity } of items) {
+    const key = `${product}:${variant || ""}`;
+    const seen = totals.get(key);
+    totals.set(key, { product: String(product), variant: variant ? String(variant) : null, quantity: Math.min(99, (seen?.quantity || 0) + quantity) });
   }
-  return [...totals].map(([product, quantity]) => ({ product, quantity }));
+  return [...totals.values()];
 }
 
 const couponUses = (code, { user, email }, session = null) =>
@@ -38,39 +39,58 @@ export async function quote({ items, couponCode, user = null, email = null }) {
   const settings = await getSettings();
   const wanted = mergeItems(items);
   const products = await Product.find({ _id: { $in: wanted.map((i) => i.product) }, isActive: true, isArchived: false })
-    .select("name slug price compareAtPrice images sku stock category")
+    .select("name slug price compareAtPrice images sku stock category options variants")
     .populate("category", "name slug color")
     .lean();
   const byId = new Map(products.map((p) => [String(p._id), p]));
 
   const lines = [];
   const issues = [];
-  for (const { product: id, quantity } of wanted) {
+  for (const { product: id, variant: variantId, quantity } of wanted) {
     const product = byId.get(id);
     if (!product) {
-      issues.push({ product: id, code: "UNAVAILABLE", message: "An item in your cart is no longer sold and was left out." });
+      issues.push({ product: id, variant: variantId, code: "UNAVAILABLE", message: "An item in your cart is no longer sold and was left out." });
       continue;
     }
-    const available = Math.min(quantity, product.stock);
+    // A product with options is sold one option at a time; one without them has no options to choose.
+    const variant = product.variants?.length ? product.variants.find((v) => String(v._id) === variantId) : null;
+    if (product.variants?.length ? !variant : variantId) {
+      const choose = product.variants?.length && !variantId;
+      issues.push({
+        product: id,
+        variant: variantId,
+        code: choose ? "CHOOSE_OPTION" : "UNAVAILABLE",
+        message: choose ? `Choose ${product.options.map((o) => o.name.toLowerCase()).join(" and ")} for ${product.name}.` : `That option of ${product.name} is no longer sold and was left out.`,
+      });
+      continue;
+    }
+    const label = variantLabel(variant);
+    const fullName = label ? `${product.name} (${label})` : product.name;
+    const stock = variant ? variant.stock : product.stock;
+    const unitPrice = variant?.price ?? product.price;
+    const available = Math.min(quantity, stock);
     if (available < quantity) {
       issues.push({
         product: id,
+        variant: variantId,
         code: available ? "LOW_STOCK" : "OUT_OF_STOCK",
         available,
-        message: available ? `Only ${available} left of ${product.name}.` : `${product.name} is out of stock.`,
+        message: available ? `Only ${available} left of ${fullName}.` : `${fullName} is out of stock.`,
       });
     }
     lines.push({
       product: id,
+      variant: variant ? variantId : null,
+      variantLabel: label,
       name: product.name,
       slug: product.slug,
-      sku: product.sku,
-      image: product.images[0]?.url || "",
+      sku: variant?.sku || product.sku,
+      image: product.images[variant?.image ?? 0]?.url || product.images[0]?.url || "",
       category: product.category,
-      unitPrice: product.price,
+      unitPrice,
       quantity,
-      stock: product.stock,
-      lineTotal: product.price * quantity,
+      stock,
+      lineTotal: unitPrice * quantity,
     });
   }
 
@@ -157,7 +177,7 @@ async function placeOrder(session, { priced, owner, email, shippingAddress, paym
         orderNumber,
         user: owner,
         email,
-        items: priced.lines.map(({ product, name, image, sku, quantity, unitPrice }) => ({ product, name, image, sku, quantity, unitPrice })),
+        items: priced.lines.map(({ product, variant, variantLabel: label, name, image, sku, quantity, unitPrice }) => ({ product, variant, variantLabel: label, name, image, sku, quantity, unitPrice })),
         shippingAddress,
         currency: priced.currency,
         subtotal: priced.subtotal,
@@ -177,8 +197,9 @@ async function placeOrder(session, { priced, owner, email, shippingAddress, paym
   );
 
   for (const line of priced.lines) {
-    const product = await moveStock(session, { product: line.product, change: -line.quantity, type: "sale", order: order._id, onlyIfOnSale: true });
-    if (product.price !== line.unitPrice) throw new AppError(409, "A price just changed. Review your cart and try again.", "CART_CHANGED");
+    const product = await moveStock(session, { product: line.product, variant: line.variant, change: -line.quantity, type: "sale", order: order._id, onlyIfOnSale: true });
+    const price = line.variant ? (product.variants.id(line.variant)?.price ?? product.price) : product.price;
+    if (price !== line.unitPrice) throw new AppError(409, "A price just changed. Review your cart and try again.", "CART_CHANGED");
   }
 
   const [payment] = await Payment.create(
@@ -287,7 +308,7 @@ export async function cancelOrder(orderId, { from = CANCELLABLE, note = "", by }
     );
     if (!updated) throw new AppError(409, "This order can no longer be cancelled.", "ORDER_STATUS");
     for (const item of updated.items) {
-      await moveStock(session, { product: item.product, change: item.quantity, type: "cancellation", order: updated._id, by });
+      await moveStock(session, { product: item.product, variant: item.variant, change: item.quantity, type: "cancellation", order: updated._id, by });
     }
     if (updated.coupon) await Coupon.updateOne({ code: updated.coupon, usedCount: { $gt: 0 } }, { $inc: { usedCount: -1 } }, { session });
     if (updated.paymentStatus === "pending") {

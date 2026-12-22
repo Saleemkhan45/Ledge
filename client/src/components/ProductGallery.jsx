@@ -1,10 +1,11 @@
-import { Lightbulb, LightbulbOff, Rotate3d, RotateCw, X } from "lucide-react";
-import { lazy, Suspense, useCallback, useId, useRef, useState } from "react";
+import { Lightbulb, LightbulbOff, Maximize2, Rotate3d, RotateCw, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { isLamp, level3D, modelOf, Optional } from "../three/support.jsx";
 import { scrollGently } from "./motion.jsx";
 import { Badge, ProductImage } from "./products.jsx";
 import { toneOf } from "./tones.js";
+import { Zoom } from "./Zoom.jsx";
 
 const ProductStage = lazy(() => import("../three/ProductStage.jsx"));
 
@@ -57,29 +58,49 @@ function Turnable({ name, paper, onClose }) {
  * The product's pictures: swipe them on a phone, or choose one from the small versions beside them.
  * `stacked` is for the product's own page, where large screens show all pictures under each other at full width.
  */
-export function ProductGallery({ product, stacked = false }) {
+export function ProductGallery({ product, stacked = false, show }) {
   const track = useRef(null);
   const [shown, setShown] = useState(0);
+  const [zoom, setZoom] = useState(null); // the picture open over the whole screen
+  const closeZoom = useCallback(() => setZoom(null), []);
   const [solid, setSolid] = useState(false);
   const closeSolid = useCallback(() => setSolid(false), []);
   const images = product.images.length ? product.images : [null];
   const model = modelOf(product);
-  const go = (i) => {
+  const go = useCallback((i) => {
     setSolid(false);
     track.current.scrollTo({ left: i * track.current.clientWidth, behavior: scrollGently() });
-  };
+    if (stacked && window.matchMedia("(min-width: 64rem)").matches) track.current.children[i]?.scrollIntoView({ block: "nearest", behavior: scrollGently() });
+  }, [stacked]);
+  // A chosen colour or size can bring its own picture forward.
+  const lastShow = useRef(show); // the first choice is the one the page opens with, so nothing moves then
+  useEffect(() => {
+    if (show === lastShow.current) return;
+    lastShow.current = show;
+    if (show != null && product.images[show]) go(show);
+  }, [show, product.images, go]);
   return (
     <div className={stacked ? "" : "gap-4 lg:flex lg:flex-row-reverse"} style={stacked ? { backgroundColor: toneOf(product).paper } : undefined}>
       <div className={`relative w-full overflow-hidden aspect-4/5 ${stacked ? "lg:aspect-auto" : "bg-sand"}`}>
         <ul ref={track} onScroll={(e) => setShown(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))} className={`no-bar flex size-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain ${stacked ? "lg:block lg:h-auto lg:snap-none lg:overflow-visible" : ""}`}>
-          {images.map((image, i) => <li key={image?.url || i} data-arrived={stacked && i === 0 ? "" : undefined} className={`h-full w-full shrink-0 snap-center ${stacked ? "lg:aspect-4/5 lg:h-auto" : ""} ${stacked && i === 0 ? "[view-transition-name:product-picture]" : ""}`}><ProductImage image={image} name={product.name} eager={i === 0} fetchPriority={i === 0 ? "high" : undefined} /></li>)}
+          {images.map((image, i) => <li key={image?.url || i} data-arrived={stacked && i === 0 ? "" : undefined} className={`h-full w-full shrink-0 snap-center ${stacked ? "lg:aspect-4/5 lg:h-auto" : ""} ${stacked && i === 0 ? "[view-transition-name:product-picture]" : ""}`}>{image ? (
+            <button type="button" onClick={() => setZoom(i)} className="block size-full cursor-zoom-in" aria-label={`Enlarge picture ${i + 1} of ${product.name}`}>
+              <ProductImage image={image} name={product.name} eager={i === 0} fetchPriority={i === 0 ? "high" : undefined} />
+            </button>
+          ) : <ProductImage image={image} name={product.name} />}</li>)}
         </ul>
         <Badge product={product} className="absolute left-4 top-4" />
+        {product.images.length > 0 && !solid && (
+          <button type="button" onClick={() => setZoom(shown)} className="icon-btn absolute! right-4 top-4 bg-white shadow-lift hover:bg-forest! hover:text-white" aria-label="Enlarge the pictures" title="Enlarge">
+            <Maximize2 size={18} strokeWidth={1.5} aria-hidden="true" />
+          </button>
+        )}
         {model && !solid && level3D() !== "none" && (
           <button type="button" onClick={() => setSolid(true)} className={`absolute left-4 flex min-h-11 ${stacked ? "bottom-4 lg:bottom-auto lg:left-6 lg:top-[calc((100vw*0.528)*1.25-4.25rem)] 2xl:top-[calc(min(100vw,110rem)*0.66-4.25rem)]" : "bottom-4"} items-center gap-2 rounded-ui bg-white px-4 text-sm font-medium shadow-lift transition-colors duration-200 hover:bg-forest hover:text-white`}>
             <Rotate3d size={18} strokeWidth={1.5} aria-hidden="true" /> View in 3D
           </button>
         )}
+        <Zoom images={product.images} name={product.name} start={zoom ?? 0} open={zoom !== null} onClose={closeZoom} />
         {solid && <div className={`absolute inset-x-0 top-0 ${stacked ? "aspect-4/5" : "bottom-0"}`}><Turnable name={model} paper={toneOf(product).paper} onClose={closeSolid} /></div>}
       </div>
       {images.length > 1 && (

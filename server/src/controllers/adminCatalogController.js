@@ -1,7 +1,9 @@
 import Category from "../models/Category.js";
 import Coupon from "../models/Coupon.js";
 import InventoryMovement from "../models/InventoryMovement.js";
-import Product from "../models/Product.js";
+import Order from "../models/Order.js";
+import Product, { variantLabel } from "../models/Product.js";
+import { CANCELLABLE } from "../utils/orderStatus.js";
 import Review from "../models/Review.js";
 import AppError, { notFound } from "../utils/AppError.js";
 import { withTransaction } from "../config/db.js";
@@ -54,13 +56,78 @@ async function checkProduct(data, current = {}) {
   if (compareAt && compareAt <= price) throw invalid("compareAtPrice", "The compare-at price must be higher than the price.");
 }
 
+const sameText = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Checks options and their combinations, and returns the combinations to save. Existing ones keep their stock,
+ * which only inventoryService changes; new ones start at 0.
+ */
+async function checkOptions(data, current = null) {
+  if (data.options === undefined && data.variants === undefined) return;
+  if (data.options === undefined || data.variants === undefined) throw invalid("options", "Send the options and their combinations together.");
+  const { options, variants } = data;
+  if (options.length && !variants.length) throw invalid("variants", "Add at least one combination, or remove the options.");
+  if (!options.length && variants.length) throw invalid("options", "Combinations need options.");
+
+  options.forEach((option, i) => {
+    if (options.some((other, j) => j < i && sameText(other.name, option.name))) throw invalid(`options[${i}].name`, `There are two options called ${option.name}.`);
+    const twice = option.values.find((v, j) => option.values.findIndex((w) => sameText(v, w)) !== j);
+    if (twice) throw invalid(`options[${i}].values`, `${option.name} has ${twice} twice.`);
+  });
+
+  const images = data.images ?? current?.images ?? [];
+  const seen = new Set();
+  const skus = variants.map((v) => v.sku.toUpperCase());
+  variants.forEach((variant, i) => {
+    if (variant.values.length !== options.length || variant.values.some((v, j) => !options[j].values.includes(v))) {
+      throw invalid(`variants[${i}].values`, `Combination ${i + 1} doesn't match the options.`);
+    }
+    const key = variant.values.join("\u0000");
+    if (seen.has(key)) throw invalid(`variants[${i}].values`, `${variantLabel(variant)} is listed twice.`);
+    seen.add(key);
+    if (skus.indexOf(skus[i]) !== i) throw invalid(`variants[${i}].sku`, `Two combinations use the SKU ${skus[i]}.`);
+    if (variant.image != null && variant.image >= images.length) throw invalid(`variants[${i}].image`, `${variantLabel(variant)} points to a picture that isn't there.`);
+  });
+  const ownSku = (data.sku ?? current?.sku ?? "").toUpperCase();
+  if (skus.includes(ownSku)) throw invalid("variants", `${ownSku} is already the product's own SKU.`);
+  const taken = skus.length && (await Product.findOne({ _id: { $ne: current?._id }, $or: [{ sku: { $in: skus } }, { "variants.sku": { $in: skus } }] }).select("name").lean());
+  if (taken) throw invalid("variants", `One of these SKUs is already used by ${taken.name}.`);
+
+  if (!current) return variants.map(({ _id, stock: _stock, ...v }) => v);
+
+  const kept = new Map(current.variants.map((v) => [String(v._id), v]));
+  const next = variants.map(({ _id, stock: _stock, ...v }) => (_id && kept.has(_id) ? { ...v, _id, stock: kept.get(_id).stock } : { ...v, stock: 0 }));
+  const removed = current.variants.filter((v) => !next.some((n) => String(n._id) === String(v._id)));
+  const stocked = removed.find((v) => v.stock > 0);
+  if (stocked) throw invalid("variants", `${variantLabel(stocked)} still has ${stocked.stock} in stock. Remove that stock under Inventory before deleting it.`);
+  const open = { status: { $in: CANCELLABLE } };
+  if (removed.length && (await Order.exists({ ...open, items: { $elemMatch: { product: current._id, variant: { $in: removed.map((v) => v._id) } } } }))) {
+    throw invalid("variants", "An open order has one of the combinations you removed. Keep it until that order is delivered or cancelled.");
+  }
+  if (!current.variants.length && next.length) {
+    if (current.stock > 0) throw invalid("options", `This product has ${current.stock} in stock without options. Set its stock to 0 under Inventory first, then add options and stock each one.`);
+    if (await Order.exists({ ...open, items: { $elemMatch: { product: current._id, variant: null } } })) {
+      throw invalid("options", "An open order has this product without options. Add options once that order is delivered or cancelled.");
+    }
+  }
+  return next;
+}
+
 export async function createProduct(req, res) {
   const { stock = 0, slug, ...data } = req.valid.body;
   await checkProduct(data);
+  const starting = (data.variants || []).map((v) => v.stock || 0);
+  if (data.options !== undefined || data.variants !== undefined) data.variants = await checkOptions(data);
   data.slug = await freeSlug(Product, slug || data.name);
 
   const product = await withTransaction(async (session) => {
-    const [created] = await Product.create([data], { session });
+    let [created] = await Product.create([data], { session });
+    if (created.variants.length) {
+      for (const [i, variant] of created.variants.entries()) {
+        if (starting[i]) created = await moveStock(session, { product: created._id, variant: variant._id, change: starting[i], type: "initial", by: req.user._id });
+      }
+      return created;
+    }
     if (!stock) return created;
     return moveStock(session, { product: created._id, change: stock, type: "initial", by: req.user._id });
   });
@@ -68,18 +135,26 @@ export async function createProduct(req, res) {
   res.status(201).json({ success: true, product });
 }
 
-const AUDITED = ["name", "slug", "price", "compareAtPrice", "sku", "category", "isActive", "isFeatured", "lowStockThreshold"];
+const AUDITED = ["name", "slug", "price", "compareAtPrice", "sku", "category", "isActive", "isFeatured", "lowStockThreshold", "options"];
 
 export async function updateProduct(req, res) {
-  const product = await Product.findById(req.valid.params.id);
-  if (!product) throw notFound("Product");
+  const found = await Product.findById(req.valid.params.id).lean();
+  if (!found) throw notFound("Product");
   const { slug, ...data } = req.valid.body;
-  await checkProduct(data, product);
-  if (slug && slug !== product.slug) data.slug = await freeSlug(Product, slug, product._id);
+  await checkProduct(data, found);
+  if (slug && slug !== found.slug) data.slug = await freeSlug(Product, slug, found._id);
 
-  const before = product.toObject();
-  product.set(data);
-  await product.save(); // writes only changed fields, so stock sold meanwhile is not overwritten
+  let before;
+  // In a transaction, so combinations are saved with the stock they have at that moment; a sale at the same time makes it retry.
+  const product = await withTransaction(async (session) => {
+    const doc = await Product.findById(found._id).session(session);
+    before = doc.toObject();
+    const changes = { ...data };
+    if (changes.options !== undefined || changes.variants !== undefined) changes.variants = await checkOptions(changes, before);
+    doc.set(changes);
+    await doc.save({ session }); // writes only changed fields
+    return doc;
+  });
 
   if (data.images) {
     const kept = new Set(product.images.map((i) => i.publicId));
@@ -163,17 +238,22 @@ export async function deleteCategory(req, res) {
 // --- Inventory ---
 
 export async function adjustStock(req, res) {
-  const { change, type, note } = req.valid.body;
+  const { change, type, note, variant } = req.valid.body;
   if (type === "damage" && change > 0) throw invalid("change", "Damaged stock is removed, so enter a negative number.");
   if (type === "restock" && change < 0) throw invalid("change", "A delivery adds stock, so enter a positive number.");
-  const product = await withTransaction((session) => moveStock(session, { product: req.valid.params.id, change, type, note, by: req.user._id }));
+  const found = await Product.findById(req.valid.params.id).select("variants").lean();
+  if (!found) throw notFound("Product");
+  if (found.variants.length && !found.variants.some((v) => String(v._id) === variant)) throw invalid("variant", "Choose which option the change is for.");
+  if (!found.variants.length && variant) throw invalid("variant", "This product has no options.");
+  const product = await withTransaction((session) => moveStock(session, { product: found._id, variant, change, type, note, by: req.user._id }));
+  const label = variantLabel(variant && product.variants.id(variant));
   await audit(req, "inventory.adjust", {
     entity: "Product",
     entityId: product._id,
-    summary: `${product.name}: ${change > 0 ? "+" : ""}${change} (${type})`,
+    summary: `${product.name}${label ? ` (${label})` : ""}: ${change > 0 ? "+" : ""}${change} (${type})`,
   });
   if (change > 0) sendStockAlertsSoon();
-  res.json({ success: true, stock: product.stock });
+  res.json({ success: true, stock: product.stock, variants: product.variants });
 }
 
 export async function listMovements(req, res) {

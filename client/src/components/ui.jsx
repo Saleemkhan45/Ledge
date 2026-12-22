@@ -30,11 +30,13 @@ export function Button({ busy, variant = "primary", children, className = "", ..
   );
 }
 
-export function Price({ price, compareAt, className = "" }) {
+/** `from`: the lowest of several prices, for a product whose options cost different amounts. */
+export function Price({ price, compareAt, from = false, className = "" }) {
   const money = useMoney();
   return (
     <p className={`flex flex-wrap items-baseline gap-x-2 ${className}`}>
       <span className="font-medium">
+        {from && <span className="font-normal text-ink-soft">From </span>}
         {compareAt > price && <span className="sr-only">Now </span>}
         {money(price)}
       </span>

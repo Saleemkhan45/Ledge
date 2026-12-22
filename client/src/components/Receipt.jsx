@@ -48,7 +48,7 @@ export function Receipt({ order }) {
         <tbody>
           {order.items.map((i) => (
             <tr key={i._id} className="break-inside-avoid border-b border-ink/25">
-              <td className="py-2.5 pr-4">{i.name}</td><td className="py-2.5 pr-4">{i.sku}</td>
+              <td className="py-2.5 pr-4">{i.name}{i.variantLabel && <span className="block">{i.variantLabel}</span>}</td><td className="py-2.5 pr-4">{i.sku}</td>
               <td className="py-2.5 text-right">{money(i.unitPrice)}</td><td className="py-2.5 text-right">{i.quantity}</td><td className="py-2.5 text-right">{money(i.unitPrice * i.quantity)}</td>
             </tr>
           ))}

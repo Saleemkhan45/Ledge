@@ -10,6 +10,7 @@ import Subscriber from "../models/Subscriber.js";
 import User from "../models/User.js";
 import AppError, { notFound } from "../utils/AppError.js";
 import { isStaff } from "../config/permissions.js";
+import { CARD_FIELDS, toCard } from "./catalogController.js";
 import { visibleTo } from "../services/notificationService.js";
 import { clearCookie, revokeAll, startSession } from "../services/tokenService.js";
 import { publicUser } from "./authController.js";
@@ -73,9 +74,10 @@ export async function removeAddress(req, res) {
 
 export async function getWishlist(req, res) {
   const products = await Product.find({ _id: { $in: req.user.wishlist }, isActive: true, isArchived: false })
+    .select(CARD_FIELDS)
     .populate("category", "name slug color")
     .lean();
-  res.json({ success: true, products });
+  res.json({ success: true, products: products.map(toCard) });
 }
 
 export async function addToWishlist(req, res) {

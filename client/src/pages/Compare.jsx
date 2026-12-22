@@ -12,7 +12,7 @@ const FIRST = "sticky left-0 z-1 bg-ivory pr-4 text-left align-top font-normal t
 
 function Head({ product }) {
   const dispatch = useDispatch();
-  const { left, add } = useCartAdd(product);
+  const { left, add, choose } = useCartAdd(product);
   return (
     <th scope="col" className="pb-6 pr-4 text-left align-top font-normal sm:pr-8">
       <div className="flex h-full flex-col">
@@ -21,8 +21,8 @@ function Head({ product }) {
           <button type="button" className="icon-btn absolute! right-1.5 top-1.5 bg-white/85 hover:bg-white!" onClick={() => dispatch(compareToggled(product._id))} aria-label={`Take ${product.name} out of the comparison`}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
         </div>
         <Link to={`/products/${product.slug}`} className="mt-4 font-display text-xl leading-tight underline-offset-4 hover:underline sm:text-2xl">{product.name}</Link>
-        <Price price={product.price} compareAt={product.compareAtPrice} className="mt-1.5" />
-        <div className="mt-4">{left > 0 ? <Button className="min-h-11! px-4! text-sm!" onClick={() => add(1)}>Add to cart<span className="sr-only">: {product.name}</span></Button> : <p className="flex min-h-11 items-center text-sm text-ink-soft">{product.stock ? "All in your cart" : "Sold out"}</p>}</div>
+        <Price price={product.priceFrom ?? product.price} from={product.priceFrom != null} compareAt={product.compareAtPrice} className="mt-1.5" />
+        <div className="mt-4">{left > 0 ? <Button className="min-h-11! px-4! text-sm!" onClick={() => add(1)}>{choose ? "Choose options" : "Add to cart"}<span className="sr-only">: {product.name}</span></Button> : <p className="flex min-h-11 items-center text-sm text-ink-soft">{product.stock ? "All in your cart" : "Sold out"}</p>}</div>
       </div>
     </th>
   );

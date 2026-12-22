@@ -7,14 +7,14 @@ import { ROOMS } from "./rooms.js";
 import { Price } from "./ui.jsx";
 
 function Card({ product, className = "" }) {
-  const { left, add } = useCartAdd(product);
+  const { left, add, choose } = useCartAdd(product);
   return (
     <div className={`appear flex gap-4 bg-ivory p-3 text-ink ${className}`}>
       <Link to={`/products/${product.slug}`} tabIndex={-1} aria-hidden="true" className="block aspect-4/5 w-22 shrink-0 overflow-hidden bg-sand"><ProductImage image={product.images?.[0]} name="" /></Link>
       <div className="flex min-w-0 flex-col py-1 pr-2">
         <h3 className="text-lg!"><Link to={`/products/${product.slug}`} className="underline-offset-4 hover:underline">{product.name}</Link></h3>
-        <Price price={product.price} compareAt={product.compareAtPrice} className="mt-1 text-[0.95rem]" />
-        {left > 0 ? <button type="button" className="link mt-auto min-h-11 self-start text-sm" onClick={() => add(1)}>Add to cart</button> : <p className="mt-auto py-3 text-sm text-ink-soft">{product.stock ? "In your cart" : "Sold out"}</p>}
+        <Price price={product.priceFrom ?? product.price} from={product.priceFrom != null} compareAt={product.compareAtPrice} className="mt-1 text-[0.95rem]" />
+        {left > 0 ? <button type="button" className="link mt-auto min-h-11 self-start text-sm" onClick={() => add(1)}>{choose ? "Choose options" : "Add to cart"}</button> : <p className="mt-auto py-3 text-sm text-ink-soft">{product.stock ? "In your cart" : "Sold out"}</p>}
       </div>
     </div>
   );

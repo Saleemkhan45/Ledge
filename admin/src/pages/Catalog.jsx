@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, Check, Confirm, Dialog, Field, Filters, formatDate, formatTime, Lead, mark, Page, Pages, Panel, Picture, Ready, SaveBar, Status, Table, Tabs, Thumb } from "../components/ui.jsx";
 import { useAction, useCan, useFilters, useForm, useMoney } from "../hooks.js";
 import { useReadQuery } from "../services/api.js";
+import { Options, optionsBody, optionValues } from "../components/Options.jsx";
 
 const useCategories = () => useReadQuery({ url: "/admin/categories" }).data?.categories || [];
 const productStatus = (p) => (p.isArchived ? "archived" : p.isActive ? "published" : "draft");
@@ -182,8 +183,8 @@ function Editor({ product }) {
   const readOnly = !can(product ? "products.update" : "products.create") || product?.isArchived;
   const form = useForm(
     product
-      ? { ...product, price: money.toText(product.price), compareAtPrice: money.toText(product.compareAtPrice), specs: (product.specs || []).map((s) => `${s.label}: ${s.value}`).join("\n") }
-      : { name: "", slug: "", description: "", specs: "", price: "", compareAtPrice: "", sku: "", category: "", images: [], stock: "0", lowStockThreshold: "5", isFeatured: false, isActive: true }
+      ? { ...product, price: money.toText(product.price), compareAtPrice: money.toText(product.compareAtPrice), specs: (product.specs || []).map((s) => `${s.label}: ${s.value}`).join("\n"), ...optionValues(product, money) }
+      : { name: "", slug: "", description: "", specs: "", price: "", compareAtPrice: "", sku: "", category: "", images: [], stock: "0", lowStockThreshold: "5", isFeatured: false, isActive: true, options: [], variantData: {} }
   );
 
   const submit = async (e) => {
@@ -198,11 +199,14 @@ function Editor({ product }) {
     const lines = v.specs.split("\n").map((line) => line.trim()).filter(Boolean);
     if (lines.some((line) => !/^[^:]+:\s*\S/.test(line))) errors.specs = "Write each line as a name, a colon and a value, for example Height: 48 cm.";
     if (Object.keys(errors).length) return form.showErrors(errors);
+    const choices = optionsBody(v, money, !product);
+    if (choices.error) return toast.error(choices.error);
     const body = {
       name: v.name, description: v.description, specs: lines.map((line) => ({ label: line.slice(0, line.indexOf(":")).trim(), value: line.slice(line.indexOf(":") + 1).trim() })), sku: v.sku, category: v.category, price, compareAtPrice,
       images: v.images.map(({ url, publicId, alt }) => ({ url, publicId, alt })),
       lowStockThreshold: Number(v.lowStockThreshold), isFeatured: v.isFeatured, isActive: v.isActive,
-      ...(v.slug ? { slug: v.slug } : {}), ...(product ? {} : { stock: Number(v.stock) }),
+      ...(v.slug ? { slug: v.slug } : {}), ...(product || choices.variants.length ? {} : { stock: Number(v.stock) }),
+      options: choices.options, variants: choices.variants,
     };
     const result = await run(
       product ? { url: `/admin/products/${product._id}`, method: "PATCH", body } : { url: "/admin/products", body },
@@ -210,7 +214,9 @@ function Editor({ product }) {
       form.fail
     );
     if (!result) return;
-    form.saved();
+    const next = { ...v, ...optionValues(result.product, money) }; // new combinations now have their IDs
+    form.setValues(next);
+    form.saved(next);
     if (!product) navigate(`/products/${result.product._id}`, { replace: true });
   };
   const archive = async () => {
@@ -235,6 +241,7 @@ function Editor({ product }) {
               </div>
             </Panel>
             <Panel title="Pictures"><Images images={form.values.images} onChange={(images) => form.set("images", images)} /></Panel>
+            <Panel title="Options"><Options form={form} product={product} /></Panel>
             <Panel title="Details">
               <div className="grid gap-5">
                 <Field label="Specifications" optional as="textarea" rows={5} hint="One per line, for example Height: 48 cm. Customers also see these when they compare products." {...form.field("specs")} />
@@ -264,7 +271,7 @@ function Editor({ product }) {
               <div className="grid gap-5">
                 {product ? (
                   <p className="flex items-baseline justify-between gap-4"><span><span className="font-display text-3xl">{product.stock}</span> <span className="text-ink-soft">in stock</span></span>{can("inventory.adjust") && <Link className="link" to={`/inventory?q=${encodeURIComponent(product.sku)}`}>Change stock</Link>}</p>
-                ) : <Field label="Starting stock" type="number" min="0" {...form.field("stock")} />}
+                ) : form.values.options.length ? <p className="text-ink-soft">Set the starting stock of each combination under Options.</p> : <Field label="Starting stock" type="number" min="0" {...form.field("stock")} />}
                 <Field label="Warn me at" type="number" min="0" hint="Units left when it counts as low." {...form.field("lowStockThreshold")} />
               </div>
             </Panel>
@@ -354,23 +361,33 @@ const MOVES = { initial: "Starting stock", restock: "Delivery received", correct
 
 function StockForm({ product, onDone }) {
   const [run, busy] = useAction();
-  const form = useForm({ type: "restock", amount: "", note: "" });
-  const { type, amount, note } = form.values;
+  const variants = product.variants || [];
+  const form = useForm({ type: "restock", amount: "", note: "", variant: variants.length === 1 ? variants[0]._id : "" });
+  const { type, amount, note, variant } = form.values;
+  const chosen = variants.find((v) => v._id === variant);
+  const now = variants.length ? chosen?.stock ?? 0 : product.stock;
   const units = Number(amount);
   const change = type === "damage" ? -Math.abs(units) : units;
   const valid = amount !== "" && Number.isInteger(units) && units !== 0;
   const submit = async (e) => {
     e.preventDefault();
+    if (variants.length && !chosen) return form.showErrors({ variant: "Choose which option the change is for." });
     if (!valid) return form.showErrors({ amount: "Enter a whole number." });
     const onError = (error) => (error?.data?.details?.[0]?.field === "change" ? form.showErrors({ amount: error.data.message }) : form.fail(error));
-    if (await run({ url: `/admin/inventory/${product._id}/adjust`, body: { change, type, note } }, "Stock updated.", onError)) onDone();
+    if (await run({ url: `/admin/inventory/${product._id}/adjust`, body: { change, type, note, ...(chosen && { variant: chosen._id }) } }, "Stock updated.", onError)) onDone();
   };
   return (
     <form noValidate onSubmit={submit} className="grid gap-5">
       <div className="flex items-center gap-4 rounded-ui bg-ivory p-4">
         <Thumb product={product} className="w-14" />
-        <p aria-live="polite"><span className="block text-ink-soft">{valid ? "Stock changes to" : "In stock now"}</span><span className="font-display text-3xl leading-tight">{valid && <><span className="text-ink-soft">{product.stock}</span> <ArrowRight size={20} strokeWidth={1.5} className="inline text-ink-soft" aria-label="to" /> </>}{valid ? product.stock + change : product.stock}</span></p>
+        <p aria-live="polite"><span className="block text-ink-soft">{valid ? "Stock changes to" : "In stock now"}</span><span className="font-display text-3xl leading-tight">{valid && <><span className="text-ink-soft">{now}</span> <ArrowRight size={20} strokeWidth={1.5} className="inline text-ink-soft" aria-label="to" /> </>}{valid ? now + change : now}</span></p>
       </div>
+      {variants.length > 0 && (
+        <Field label="Option" as="select" {...form.field("variant")}>
+          <option value="">Choose an option</option>
+          {variants.map((v) => <option key={v._id} value={v._id}>{v.values.join(" / ")} ({v.stock} in stock)</option>)}
+        </Field>
+      )}
       <Field label="What happened?" as="select" {...form.field("type")}>{["restock", "correction", "damage"].map((v) => <option key={v} value={v}>{MOVES[v]}</option>)}</Field>
       <Field label={type === "correction" ? "Difference" : "Units"} type="number" data-first hint={type === "correction" ? "Use a minus sign if you counted fewer." : undefined} {...form.field("amount")} />
       <Field label="Note" optional {...form.field("note")} maxLength={300} />
@@ -395,7 +412,7 @@ export function Inventory() {
           {(data) => (
             <>
               <Table caption="Stock history" rows={data.movements} columns={[
-                { head: "Product", cell: (m) => <Lead title={m.product?.name}>{formatTime(m.createdAt)}</Lead> },
+                { head: "Product", cell: (m) => <Lead title={m.variantLabel ? `${m.product?.name} (${m.variantLabel})` : m.product?.name}>{formatTime(m.createdAt)}</Lead> },
                 { head: "What happened", cell: (m) => <>{MOVES[m.type]}{m.order && can("orders.read") && <> in <Link className="link" to={`/orders/${m.order._id}`}>{m.order.orderNumber}</Link></>}{m.note && <span className="block text-sm text-ink-soft">{m.note}</span>}</> },
                 { head: "By", cell: (m) => m.by?.name || "Automatic" },
                 { head: "Change", right: true, cell: (m) => <span className={`font-medium ${m.change > 0 ? "text-forest" : "text-clay-dark"}`}>{m.change > 0 ? `+${m.change}` : `−${Math.abs(m.change)}`}</span> },
@@ -412,7 +429,7 @@ export function Inventory() {
             {(data) => (
               <>
                 <Table caption="Stock levels" rows={data.products} empty={view ? "No products here. That's good news." : "No products match."} columns={[
-                  { head: "Product", cell: (p) => <Lead to={`/products/${p._id}`} title={p.name} media={<Thumb product={p} />}>{p.sku}</Lead> },
+                  { head: "Product", cell: (p) => <Lead to={`/products/${p._id}`} title={p.name} media={<Thumb product={p} />}>{p.sku}{p.variants?.length > 0 && <span className="block">{p.variants.map((v) => `${v.values.join(" / ")}: ${v.stock}`).join(", ")}</span>}</Lead> },
                   { head: "Sold", right: true, cell: (p) => p.soldCount },
                   { head: "Warn at", right: true, minor: true, cell: (p) => p.lowStockThreshold },
                   { head: "Stock", right: true, cell: (p) => <Stock p={p} /> },

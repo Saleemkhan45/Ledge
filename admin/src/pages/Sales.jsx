@@ -149,7 +149,7 @@ export function Order() {
                     {order.items.map((i) => (
                       <li key={i._id} className="grid grid-cols-[3rem_1fr_auto] items-center gap-x-4 py-3.5 sm:grid-cols-[3rem_1fr_auto_7rem]">
                         <Picture url={i.image} className="w-12 max-sm:row-span-2 max-sm:self-start" />
-                        <span className="min-w-0"><span className="font-medium">{i.name}</span><span className="block text-sm text-ink-soft">{i.sku}</span></span>
+                        <span className="min-w-0"><span className="font-medium">{i.name}</span>{i.variantLabel && <span className="block">{i.variantLabel}</span>}<span className="block text-sm text-ink-soft">{i.sku}</span></span>
                         <span className="text-ink-soft max-sm:col-start-2 max-sm:row-start-2">{i.quantity} × {money(i.unitPrice)}</span>
                         <span className="text-right font-medium max-sm:col-start-3 max-sm:row-start-1">{money(i.quantity * i.unitPrice)}</span>
                       </li>

@@ -15,6 +15,19 @@ const productSchema = new mongoose.Schema(
 
     specs: [{ _id: false, label: { type: String, required: true, maxlength: 40 }, value: { type: String, required: true, maxlength: 160 } }],
 
+    // Up to two choices, such as Colour and Size. Each combination on sale is a variant with its own SKU and stock,
+    // and its own price if it differs. With variants, `stock` is their total and only variants are sold.
+    options: [{ _id: false, name: { type: String, required: true, maxlength: 20 }, values: [{ type: String, maxlength: 30 }] }],
+    variants: [
+      {
+        values: [{ type: String, maxlength: 30 }], // one per option, in the same order
+        sku: { type: String, required: true, uppercase: true, trim: true },
+        price: { type: Number, default: null, min: 0 }, // null: the product's price
+        stock: { type: Number, default: 0, min: 0 }, // changed only through inventoryService
+        image: { type: Number, default: null, min: 0 }, // which of the product's pictures shows it
+      },
+    ],
+
     // Changed only through inventoryService, which records a movement for every change.
     stock: { type: Number, default: 0, min: 0 },
     lowStockThreshold: { type: Number, default: 5, min: 0 },
@@ -34,5 +47,9 @@ productSchema.index({ name: "text", description: "text" }, { weights: { name: 5,
 productSchema.index({ isArchived: 1, isActive: 1, category: 1 });
 productSchema.index({ price: 1 });
 productSchema.index({ createdAt: -1 });
+productSchema.index({ "variants.sku": 1 });
+
+/** "Oak / Large" */
+export const variantLabel = (variant) => variant?.values?.join(" / ") || "";
 
 export default mongoose.model("Product", productSchema);

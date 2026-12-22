@@ -12,7 +12,8 @@ import { useCategoriesQuery, useProductsQuery } from "../services/api.js";
 
 const SORTS = [["newest", "Newest"], ["popular", "Best selling"], ["price-asc", "Price, low to high"], ["price-desc", "Price, high to low"], ["rating", "Best rated"]];
 const PER_PAGE = 14; // two of them double-sized, which makes five full rows of four
-const FILTERS = ["q", "category", "minPrice", "maxPrice", "inStock", "onSale", "sort", "page"];
+const FILTERS = ["q", "category", "minPrice", "maxPrice", "minRating", "inStock", "onSale", "sort", "page"];
+const RATINGS = [["", "Any rating"], ["4", "4 stars and up"], ["3", "3 stars and up"]];
 
 const Group = ({ title, children }) => (
   <fieldset className="border-b border-ink/12 py-6 first:pt-0 last:border-b-0">
@@ -67,6 +68,9 @@ function Filters({ get, update, categories, name }) {
         ))}
       </Group>
       <Group title="Price"><Price minPrice={get("minPrice")} maxPrice={get("maxPrice")} update={update} /></Group>
+      <Group title="Rating">
+        {RATINGS.map(([value, label]) => <Tick key={label} type="radio" name={`${name}-rating`} checked={(get("minRating") || "") === value} onChange={() => update({ minRating: value })}>{label}</Tick>)}
+      </Group>
       <Group title="Show only">
         {[["inStock", "In stock"], ["onSale", "Reduced prices"]].map(([key, label]) => <Tick key={key} checked={Boolean(get(key))} onChange={(e) => update({ [key]: e.target.checked && "true" })}>{label}</Tick>)}
       </Group>
@@ -106,10 +110,11 @@ export default function Products() {
     get("q") && [`“${get("q")}”`, { q: "" }],
     current && [current.name, { category: "" }],
     (min || max) && [min && max ? `${money(Number(min))} to ${money(Number(max))}` : min ? `From ${money(Number(min))}` : `Up to ${money(Number(max))}`, { minPrice: "", maxPrice: "" }],
+    get("minRating") && [`${get("minRating")} stars and up`, { minRating: "" }],
     get("inStock") && ["In stock", { inStock: "" }],
     get("onSale") && ["Reduced prices", { onSale: "" }],
   ].filter(Boolean);
-  const clearAll = () => update({ q: "", category: "", minPrice: "", maxPrice: "", inStock: "", onSale: "" });
+  const clearAll = () => update({ q: "", category: "", minPrice: "", maxPrice: "", minRating: "", inStock: "", onSale: "" });
   const onPage = (page) => {
     const next = new URLSearchParams(params);
     next.set("page", page);

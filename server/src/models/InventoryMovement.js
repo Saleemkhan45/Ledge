@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 const inventoryMovementSchema = new mongoose.Schema(
   {
     product: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
+    variant: { type: mongoose.Schema.Types.ObjectId, default: null },
+    variantLabel: { type: String, default: "" }, // "Oak / Large", as it was called then
     type: { type: String, enum: ["initial", "restock", "correction", "damage", "sale", "cancellation", "return"], required: true },
     change: { type: Number, required: true },
     stockAfter: { type: Number, required: true },

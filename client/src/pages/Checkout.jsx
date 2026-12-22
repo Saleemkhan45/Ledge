@@ -163,9 +163,9 @@ function CheckoutForm({ user }) {
           <h2 className="mb-5 text-[1.75rem]!">Your order</h2>
           <ul className="mb-5 grid gap-4 border-b border-ink/12 pb-6">
             {quote.lines.map((line) => (
-              <li key={line.product} className="flex items-center gap-4">
+              <li key={`${line.product}:${line.variant || ""}`} className="flex items-center gap-4">
                 <span className="block aspect-4/5 w-14 shrink-0 overflow-hidden bg-ivory"><ProductImage image={{ url: line.image }} name="" /></span>
-                <span className="min-w-0 grow leading-snug">{line.name}<br /><span className="text-sm text-ink-soft">{line.quantity} × {money(line.unitPrice)}</span></span>
+                <span className="min-w-0 grow leading-snug">{line.name}{line.variantLabel && <span className="block text-sm">{line.variantLabel}</span>}<span className="block text-sm text-ink-soft">{line.quantity} × {money(line.unitPrice)}</span></span>
                 <span>{money(line.lineTotal)}</span>
               </li>
             ))}

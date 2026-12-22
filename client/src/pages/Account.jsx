@@ -33,7 +33,7 @@ export function Orders() {
                 </div>
                 <div className="min-w-0 grow basis-52">
                   <Link to={`/account/orders/${o._id}`} className="font-display text-xl underline-offset-4 after:absolute after:inset-0 group-hover:underline">Order {o.orderNumber}</Link>
-                  <p className="truncate text-sm text-ink-soft">{formatDate(o.createdAt)}. {o.items.map((i) => i.name).join(", ")}</p>
+                  <p className="truncate text-sm text-ink-soft">{formatDate(o.createdAt)}. {o.items.map((i) => (i.variantLabel ? `${i.name} (${i.variantLabel})` : i.name)).join(", ")}</p>
                 </div>
                 <Status status={o.status} /><span className="font-medium">{money(o.total)}</span>
               </li>

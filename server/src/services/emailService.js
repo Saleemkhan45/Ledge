@@ -152,7 +152,7 @@ export const emails = {
       heading: "Thanks for your order",
       lines: [
         `We've received order ${order.orderNumber}.`,
-        ...order.items.map((item) => `${item.quantity} × ${item.name}: ${money(item.unitPrice * item.quantity, order.currency)}`),
+        ...order.items.map((item) => `${item.quantity} × ${item.name}${item.variantLabel ? ` (${item.variantLabel})` : ""}: ${money(item.unitPrice * item.quantity, order.currency)}`),
         `Total: ${money(order.total, order.currency)}${order.paymentMethod === "cod" ? ", to be paid in cash on delivery" : ", paid"}.`,
       ],
       button: { label: "View your order", url: orderUrl(order) },

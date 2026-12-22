@@ -37,15 +37,20 @@ export function WishlistButton({ id, name, className = "", children }) {
   );
 }
 
-/** How many of a product can still be added, and the action that adds them and shows the cart. */
-export function useCartAdd(product) {
+/**
+ * How many of a product (or of its chosen option) can still be added, and the action that adds them and shows the cart.
+ * A product with options and none chosen yet opens the quick view instead, where they are chosen: `choose` says so.
+ */
+export function useCartAdd(product, variant = null) {
   const dispatch = useDispatch();
-  const inCart = useSelector((s) => s.cart.items.find((i) => i.product === product?._id)?.quantity || 0);
+  const choose = Boolean(product?.hasOptions && !variant);
+  const inCart = useSelector((s) => s.cart.items.find((i) => i.product === product?._id && (i.variant || null) === (variant?._id || null))?.quantity || 0);
   const add = (quantity) => {
-    dispatch(itemAdded({ product: product._id, quantity }));
+    if (choose) return dispatch(quickViewed(product.slug));
+    dispatch(itemAdded({ product: product._id, variant: variant?._id || null, quantity }));
     dispatch(panelOpened("cart"));
   };
-  return { inCart, left: (product?.stock || 0) - inCart, add };
+  return { inCart, left: (variant ? variant.stock : product?.stock || 0) - inCart, add, choose };
 }
 
 const DAY = 86_400_000;
@@ -73,7 +78,7 @@ function SecondPicture({ image }) {
   return <ProductImage image={image} name="" eager onLoad={() => setReady(true)} className={`absolute inset-0 opacity-0 transition-opacity duration-500 ${ready ? "group-hover:opacity-100" : ""}`} />;
 }
 
-function QuickAdd({ product, add }) {
+function QuickAdd({ product, add, choose }) {
   const [added, setAdded] = useState(false);
   useEffect(() => {
     if (!added) return undefined;
@@ -83,12 +88,12 @@ function QuickAdd({ product, add }) {
   return (
     <button
       type="button"
-      onClick={() => { add(1); setAdded(true); }}
+      onClick={() => { add(1); setAdded(!choose); }}
       className="flex h-11 items-center justify-center gap-2 bg-white text-sm font-medium text-ink shadow-lift transition-colors duration-200 hover:bg-forest hover:text-white pointer-fine:grow pointer-fine:rounded-ui pointer-coarse:size-11 pointer-coarse:rounded-full"
-      aria-label={`Add ${product.name} to cart`}
+      aria-label={choose ? `Choose options of ${product.name}` : `Add ${product.name} to cart`}
     >
       {added ? <Check size={18} strokeWidth={1.75} aria-hidden="true" /> : <Plus size={18} strokeWidth={1.75} aria-hidden="true" />}
-      <span className="pointer-coarse:hidden">{added ? "Added" : "Add to cart"}</span>
+      <span className="pointer-coarse:hidden">{added ? "Added" : choose ? "Choose options" : "Add to cart"}</span>
     </button>
   );
 }
@@ -96,7 +101,7 @@ function QuickAdd({ product, add }) {
 /** `big` fills whatever height its place in a mosaic has. */
 export function ProductCard({ product, big = false }) {
   const dispatch = useDispatch();
-  const { left, add } = useCartAdd(product);
+  const { left, add, choose } = useCartAdd(product);
   const [near, setNear] = useState(false);
   const picture = useRef(null);
   const { paper } = toneOf(product);
@@ -107,7 +112,7 @@ export function ProductCard({ product, big = false }) {
         {near && product.images?.[1] && <SecondPicture image={product.images[1]} />}
         <Badge product={product} className="absolute left-3 top-3" />
         <div className="absolute inset-x-3 bottom-3 z-10 flex justify-end gap-2 transition duration-300 ease-soft pointer-fine:translate-y-2 pointer-fine:opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
-          {left > 0 && <QuickAdd product={product} add={add} />}
+          {left > 0 && <QuickAdd product={product} add={add} choose={choose} />}
           <CompareButton id={product._id} name={product.name} className="flex size-11 shrink-0 items-center justify-center rounded-ui bg-white shadow-lift transition-colors duration-200 hover:bg-forest hover:text-white aria-pressed:bg-forest aria-pressed:text-white pointer-coarse:hidden max-sm:hidden" />
           <button type="button" onClick={() => dispatch(quickViewed(product.slug))} aria-label={`Quick view of ${product.name}`} title="Quick view" className="flex size-11 shrink-0 items-center justify-center rounded-ui bg-white shadow-lift transition-colors duration-200 hover:bg-forest hover:text-white pointer-coarse:hidden">
             <Eye size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -119,7 +124,7 @@ export function ProductCard({ product, big = false }) {
         <h3 className={big ? "text-2xl! sm:text-3xl!" : "text-lg! sm:text-xl!"}>
           <Link to={`/products/${product.slug}`} viewTransition state={{ card: { slug: product.slug, name: product.name, image: product.images?.[0], paper } }} onClick={() => carry(picture.current)} className="after:absolute after:inset-0">{product.name}</Link>
         </h3>
-        <Price price={product.price} compareAt={product.compareAtPrice} className={big ? "text-lg" : "mt-1"} />
+        <Price price={product.priceFrom ?? product.price} from={product.priceFrom != null} compareAt={product.compareAtPrice} className={big ? "text-lg" : "mt-1"} />
       </div>
     </article>
   );

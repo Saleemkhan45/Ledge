@@ -26,27 +26,32 @@ export function RecentlyViewed({ except, className = "" }) {
 export function SavedForLater({ className = "" }) {
   const dispatch = useDispatch();
   const later = useSelector((s) => s.shelf.later);
-  const products = useProductsById(later.map((i) => i.product));
-  if (!products.length) return null;
+  const products = useProductsById([...new Set(later.map((i) => i.product))]);
+  // One row per saved line: the same product can be saved in two colours.
+  const rows = later.map((item) => ({ ...item, p: products.find((p) => p._id === item.product) })).filter((row) => row.p);
+  if (!rows.length) return null;
   return (
     <section className={className} aria-labelledby="later">
       <h2 id="later">Saved for later</h2>
       <p className="mt-2 text-ink-soft">Kept in this browser, with today&apos;s prices.</p>
       <ul className="mt-8 grid gap-x-10 border-t border-ink/12 md:grid-cols-2">
-        {products.map((p) => {
-          const { quantity } = later.find((i) => i.product === p._id);
+        {rows.map(({ p, quantity, variant = null, label }) => {
+          const id = { product: p._id, variant };
+          // The list's cards know a product's total stock, not each option's; the cart checks an option's own.
+          const soldOut = !variant && p.stock === 0;
           return (
-            <li key={p._id} className="grid grid-cols-[6.5rem_1fr] gap-x-5 border-b border-ink/12 py-6">
+            <li key={`${p._id}:${variant || ""}`} className="grid grid-cols-[6.5rem_1fr] gap-x-5 border-b border-ink/12 py-6">
               <Link to={`/products/${p.slug}`} tabIndex={-1} aria-hidden="true" className="block aspect-4/5 self-start overflow-hidden bg-sand"><ProductImage image={p.images?.[0]} name="" /></Link>
               <div className="flex flex-col">
                 <h3 className="text-xl!"><Link to={`/products/${p.slug}`} className="underline-offset-4 hover:underline">{p.name}</Link></h3>
-                <Price price={p.price} compareAt={p.compareAtPrice} className="mt-1" />
-                {p.stock === 0 ? <p className="mt-1 text-sm font-medium text-bad">Sold out</p> : p.stock <= 5 && <p className="mt-1 text-sm text-clay-dark">Only {p.stock} left</p>}
+                {label && <p className="mt-0.5 text-sm">{label}</p>}
+                {!variant && <Price price={p.price} compareAt={p.compareAtPrice} className="mt-1" />}
+                {soldOut ? <p className="mt-1 text-sm font-medium text-bad">Sold out</p> : !variant && p.stock <= 5 && <p className="mt-1 text-sm text-clay-dark">Only {p.stock} left</p>}
                 <div className="mt-auto flex flex-wrap items-center gap-x-5 pt-3">
-                  {p.stock > 0 ? (
-                    <Button variant="plain" className="min-h-11! px-4! text-sm!" onClick={() => { dispatch(itemAdded({ product: p._id, quantity: Math.min(quantity, p.stock) })); dispatch(laterRemoved(p._id)); }}>Move to cart</Button>
+                  {!soldOut && p.stock > 0 ? (
+                    <Button variant="plain" className="min-h-11! px-4! text-sm!" onClick={() => { dispatch(itemAdded({ ...id, quantity: variant ? quantity : Math.min(quantity, p.stock) })); dispatch(laterRemoved(id)); }}>Move to cart</Button>
                   ) : <Link to={`/products/${p.slug}`} className="link inline-flex min-h-11 items-center text-sm">Tell me when it&apos;s back</Link>}
-                  <button type="button" className="link min-h-11 text-sm" onClick={() => dispatch(laterRemoved(p._id))}>Remove<span className="sr-only"> {p.name}</span></button>
+                  <button type="button" className="link min-h-11 text-sm" onClick={() => dispatch(laterRemoved(id))}>Remove<span className="sr-only"> {p.name}{label && ` (${label})`}</span></button>
                 </div>
               </div>
             </li>

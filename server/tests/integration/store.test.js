@@ -336,6 +336,105 @@ test("stock can't go below zero, and every change is recorded", { skip }, async 
   assert.equal(sum.total, await stockOf(ctx.mug), "movements add up to the stock level");
 });
 
+test("products with options: each combination has its own SKU, price and stock, all the way through orders", { skip }, async () => {
+  const { body: { categories } } = await call("get", "/admin/categories", { token: ctx.admin }).expect(200);
+  const options = [{ name: "Colour", values: ["Oat", "Moss"] }, { name: "Size", values: ["S", "L"] }];
+  const variants = [
+    { values: ["Oat", "S"], sku: "THROW-OAT-S", price: null, stock: 3 },
+    { values: ["Oat", "L"], sku: "THROW-OAT-L", price: null, stock: 0 },
+    { values: ["Moss", "S"], sku: "THROW-MOSS-S", price: null, stock: 2 },
+    { values: ["Moss", "L"], sku: "THROW-MOSS-L", price: 9000, stock: 1 },
+  ];
+  const base = { name: "Linen throw", description: "Soft", category: categories[0]._id, sku: "THROW", price: 7000, options };
+  const create = (changes) => call("post", "/admin/products", { token: ctx.admin, body: { ...base, variants, ...changes } });
+  await create({ variants: variants.map((v, i) => (i === 1 ? { ...v, sku: "THROW-OAT-S" } : v)) }).expect(422); // the same SKU twice
+  await create({ variants: variants.map((v, i) => (i === 1 ? { ...v, sku: "MUG-1" } : v)) }).expect(422); // another product's SKU
+  await create({ variants: variants.map((v, i) => (i === 1 ? { ...v, values: ["Oat", "XL"] } : v)) }).expect(422); // not one of the choices
+  await create({ variants: variants.map((v, i) => (i === 1 ? { ...v, values: ["Oat", "S"] } : v)) }).expect(422); // listed twice
+  const made = await create().expect(201);
+  const id = made.body.product._id;
+  const byLabel = Object.fromEntries(made.body.product.variants.map((v) => [v.values.join("/"), v]));
+  assert.equal(made.body.product.stock, 6, "the product's stock is its combinations' total");
+  assert.equal(await InventoryMovement.countDocuments({ product: id, type: "initial", variant: { $ne: null } }), 3);
+
+  const card = (await call("get", "/products?q=throw").expect(200)).body.products[0];
+  assert.equal(card.hasOptions, true);
+  assert.equal(card.priceFrom, 7000);
+  assert.equal(card.variants, undefined);
+  assert.equal((await call("get", `/products/${id}`).expect(200)).body.product.variants.length, 4);
+
+  // The cart needs a combination, and prices and stock are the combination's own.
+  const quote = async (items) => (await call("post", "/cart/quote", { body: { items } }).expect(200)).body.quote;
+  let q = await quote([{ product: id, quantity: 1 }]);
+  assert.equal(q.lines.length, 0);
+  assert.equal(q.issues[0].code, "CHOOSE_OPTION");
+  q = await quote([{ product: id, variant: new mongoose.Types.ObjectId().toString(), quantity: 1 }]);
+  assert.equal(q.issues[0].code, "UNAVAILABLE");
+  q = await quote([{ product: id, variant: byLabel["Moss/L"]._id, quantity: 2 }, { product: ctx.mug, variant: byLabel["Moss/L"]._id, quantity: 1 }]);
+  assert.deepEqual(q.issues.map((i) => i.code).sort(), ["LOW_STOCK", "UNAVAILABLE"]); // a mug has no options to choose
+  assert.equal(q.lines[0].unitPrice, 9000);
+  assert.equal(q.lines[0].variantLabel, "Moss / L");
+
+  const bought = await buy({ token: ctx.customer, items: [{ product: id, variant: byLabel["Moss/L"]._id, quantity: 1 }] });
+  assert.equal(bought.status, 201);
+  const item = (await Order.findById(bought.body.order.id)).items[0];
+  assert.deepEqual([item.sku, item.variantLabel, item.unitPrice], ["THROW-MOSS-L", "Moss / L", 9000]);
+  const variantStock = async (label) => (await Product.findById(id)).variants.id(byLabel[label]._id).stock;
+  assert.equal(await variantStock("Moss/L"), 0);
+  assert.equal(await stockOf(id), 5);
+  assert.equal((await buy({ token: ctx.customer, items: [{ product: id, variant: byLabel["Moss/L"]._id, quantity: 1 }] })).status, 409);
+  await call("post", `/orders/${bought.body.order.id}/cancel`, { token: ctx.customer }).expect(200);
+  assert.equal(await variantStock("Moss/L"), 1, "cancelling puts it back into its own combination");
+
+  // A return goes back into the combination that was bought.
+  const placed = await buy({ token: ctx.customer, items: [{ product: id, variant: byLabel["Oat/S"]._id, quantity: 2 }] });
+  assert.equal(placed.status, 201);
+  const { order } = placed.body;
+  for (const status of ["processing", "shipped", "delivered"]) {
+    await call("patch", `/admin/orders/${order.id}/status`, { token: ctx.admin, body: { status, tracking: { carrier: "DHL", number: "9" } } }).expect(200);
+  }
+  const orderItem = (await Order.findById(order.id)).items[0]._id;
+  const ret = await call("post", "/returns", { token: ctx.customer, body: { orderId: order.id, items: [{ orderItem, quantity: 1 }], reason: "changed_mind" } }).expect(201);
+  await call("patch", `/admin/returns/${ret.body.return._id}`, { token: ctx.admin, body: { status: "approved" } }).expect(200);
+  await call("patch", `/admin/returns/${ret.body.return._id}`, { token: ctx.admin, body: { status: "received", restock: true } }).expect(200);
+  assert.equal(await variantStock("Oat/S"), 2);
+
+  // Stock changes name their combination.
+  const adjust = (body) => call("post", `/admin/inventory/${id}/adjust`, { token: ctx.admin, body: { type: "restock", ...body } });
+  await adjust({ change: 4 }).expect(422);
+  await adjust({ change: 4, variant: byLabel["Oat/L"]._id }).expect(200);
+  await call("post", `/admin/inventory/${ctx.mug}/adjust`, { token: ctx.admin, body: { type: "restock", change: 1, variant: byLabel["Oat/L"]._id } }).expect(422);
+  assert.equal(await variantStock("Oat/L"), 4);
+  const fresh = await Product.findById(id);
+  assert.equal(fresh.stock, fresh.variants.reduce((sum, v) => sum + v.stock, 0));
+  const [sum] = await InventoryMovement.aggregate([{ $match: { product: fresh._id } }, { $group: { _id: null, total: { $sum: "$change" } } }]);
+  assert.equal(sum.total, fresh.stock, "movements add up to the stock level");
+
+  // Editing keeps each combination's stock; one with stock can't be deleted; options can't go on a product that has stock without them.
+  const saved = fresh.variants.map((v) => ({ _id: String(v._id), values: v.values, sku: v.sku, price: v.price, image: v.image }));
+  const update = (body) => call("patch", `/admin/products/${id}`, { token: ctx.admin, body });
+  await update({ options, variants: saved.filter((v) => v.sku !== "THROW-OAT-S") }).expect(422);
+  await update({ options, variants: saved.map((v) => (v.sku === "THROW-OAT-L" ? { ...v, price: 8000, stock: 999 } : v)) }).expect(200);
+  const after = await Product.findById(id);
+  assert.equal(after.variants.id(byLabel["Oat/L"]._id).price, 8000);
+  assert.equal(after.variants.id(byLabel["Oat/L"]._id).stock, 4, "stock is changed only through Inventory");
+  await call("patch", `/admin/products/${ctx.mug}`, { token: ctx.admin, body: { options: [{ name: "Colour", values: ["Blue"] }], variants: [{ values: ["Blue"], sku: "MUG-1-BLUE" }] } }).expect(422);
+
+  // A signed-in cart keeps the combination.
+  const items = [{ product: id, variant: byLabel["Moss/S"]._id, quantity: 2 }, { product: id, variant: byLabel["Oat/S"]._id, quantity: 1 }];
+  await call("put", "/cart", { token: ctx.customer, body: { items } }).expect(200);
+  const cart = (await call("get", "/cart", { token: ctx.customer }).expect(200)).body.items;
+  assert.deepEqual(cart.map((i) => [String(i.variant), i.quantity]), items.map((i) => [i.variant, i.quantity]));
+  await call("put", "/cart", { token: ctx.customer, body: { items: [] } }).expect(200);
+});
+
+test("the rating filter keeps products rated at least that many stars", { skip }, async () => {
+  const { body } = await call("get", "/products?minRating=4").expect(200);
+  assert.ok(body.products.some((p) => p._id === ctx.mug));
+  assert.ok(body.products.every((p) => p.ratingAverage >= 4));
+  await call("get", "/products?minRating=6").expect(422);
+});
+
 test("back-in-stock emails: asked for once, sent once, and only when it is really back", { skip }, async () => {
   const [mug] = await Product.create([{ name: "Rare bowl", slug: "rare-bowl", description: "Rare.", price: 900, sku: "RARE-1", category: (await Product.findById(ctx.mug)).category, specs: [{ label: "Size", value: "12 cm" }] }]);
   const ask = (body, token) => call("post", `/products/${mug._id}/stock-alert`, { body, token });

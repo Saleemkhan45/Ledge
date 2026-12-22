@@ -68,7 +68,7 @@ export function useForm(initial) {
     setValues(start);
     setErrors({});
   };
-  const saved = () => setStart(values);
+  const saved = (next) => setStart(next ?? values); // `next`: values just put in place with setValues
   return { values, set, setValues, errors, showErrors, field, check, fail, dirty, reset, saved };
 }
 

@@ -18,14 +18,20 @@ const SORTS = {
   popular: { soldCount: -1, _id: 1 },
   rating: { ratingAverage: -1, ratingCount: -1, _id: 1 },
 };
-const CARD_FIELDS = "name slug price compareAtPrice images stock category ratingAverage ratingCount isFeatured createdAt soldCount";
+export const CARD_FIELDS = "name slug price compareAtPrice images stock category ratingAverage ratingCount isFeatured createdAt soldCount variants.price";
 
 /** Says that something sells well without telling visitors how many were sold. */
 const BESTSELLER_FROM = 10;
-const toCard = ({ soldCount, ...product }) => ({ ...product, isBestseller: soldCount >= BESTSELLER_FROM });
+// A product with options says so. When its options cost different amounts, it shows the lowest as "from".
+export function toCard({ soldCount, variants, ...product }) {
+  const card = { ...product, isBestseller: soldCount >= BESTSELLER_FROM };
+  if (!variants?.length) return card;
+  const prices = variants.map((v) => v.price ?? product.price);
+  return { ...card, hasOptions: true, ...(Math.min(...prices) !== Math.max(...prices) && { priceFrom: Math.min(...prices) }) };
+}
 
 /** Whole-word search first; if that finds nothing, matches parts of words so that "lam" still finds lamps. */
-export async function searchFilter(q, base = {}, partialFields = ["name", "sku"]) {
+export async function searchFilter(q, base = {}, partialFields = ["name", "sku", "variants.sku"]) {
   const words = { $text: { $search: q } };
   if (await Product.exists({ ...base, ...words })) return words;
   const pattern = new RegExp(escapeRegex(q), "i");
@@ -33,7 +39,7 @@ export async function searchFilter(q, base = {}, partialFields = ["name", "sku"]
 }
 
 export async function listProducts(req, res) {
-  const { ids, q, category, minPrice, maxPrice, inStock, onSale, featured, bestselling, sort = "newest", ...rest } = req.valid.query;
+  const { ids, q, category, minPrice, maxPrice, inStock, onSale, featured, bestselling, minRating, sort = "newest", ...rest } = req.valid.query;
   const p = paging({ limit: ids?.length || 12, ...rest });
   const filter = { ...ON_SALE };
   if (ids) filter._id = { $in: ids };
@@ -50,6 +56,7 @@ export async function listProducts(req, res) {
   if (inStock) filter.stock = { $gt: 0 };
   if (onSale) filter.$expr = { $gt: ["$compareAtPrice", "$price"] };
   if (featured) filter.isFeatured = true;
+  if (minRating) filter.ratingAverage = { $gte: minRating };
   if (bestselling) filter.soldCount = { $gte: 1 }; // only things people have really bought
   if (q) Object.assign(filter, await searchFilter(q, ON_SALE, ["name"]));
 
@@ -70,7 +77,7 @@ export async function getProduct(req, res) {
     Review.find({ product: product._id, isHidden: false }).select("authorName rating comment createdAt").sort({ createdAt: -1 }).limit(20).lean(),
     Product.find({ ...ON_SALE, category: product.category?._id, _id: { $ne: product._id } }).select(CARD_FIELDS).sort({ soldCount: -1 }).limit(4).populate("category", "name slug color").lean(),
   ]);
-  res.json({ success: true, product: toCard(product), reviews, related: related.map(toCard) });
+  res.json({ success: true, product: { ...toCard(product), variants: product.variants || [] }, reviews, related: related.map(toCard) });
 }
 
 export async function listCategories(req, res) {

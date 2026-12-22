@@ -77,6 +77,7 @@ const address = (prefix = "") => [
 const cartItems = (min = 0) => [
   body("items").isArray({ min, max: 50 }).withMessage(min ? "Your cart is empty." : "Your cart isn't valid."),
   objectId(body("items.*.product"), "Product"),
+  body("items.*.variant").optional({ values: "null" }).custom((v) => typeof v === "string" && /^[a-f\d]{24}$/i.test(v)).withMessage("Option isn't valid."),
   integer(body("items.*.quantity"), "Quantity", { min: 1, max: 99 }),
 ];
 const couponCode = () => optionalText(body("couponCode"), "Code", 30);
@@ -127,6 +128,7 @@ export const productList = [
   query("onSale").optional().isIn(["true"]),
   query("featured").optional().isIn(["true"]),
   query("bestselling").optional().isIn(["true"]),
+  query("minRating").optional().isInt({ min: 1, max: 5 }).toInt(),
   query("sort").optional().isIn(["newest", "price-asc", "price-desc", "popular", "rating"]),
 ];
 export const productKey = [text(param("key"), "Product", { max: 90 })];
@@ -187,9 +189,24 @@ const productFields = (required) => {
     integer(body("lowStockThreshold").optional(), "Low-stock level", { max: 100_000 }),
     boolean(body("isFeatured").optional(), "Featured"),
     boolean(body("isActive").optional(), "Published"),
+    body("options").optional().isArray({ max: 2 }).withMessage("Add at most two options, such as Colour and Size."),
+    text(body("options.*.name"), "Option name", { max: 20 }),
+    body("options.*.values").isArray({ min: 1, max: 20 }).withMessage("Give each option between 1 and 20 choices."),
+    text(body("options.*.values.*"), "Choice", { max: 30 }),
+    body("variants").optional().isArray({ max: 100 }).withMessage("A product can have at most 100 combinations."),
+    objectId(body("variants.*._id").optional(), "Option"),
+    body("variants.*.values").isArray({ min: 1, max: 2 }).withMessage("Each combination needs one choice per option."),
+    text(body("variants.*.values.*"), "Choice", { max: 30 }),
+    text(body("variants.*.sku"), "SKU", { max: 40 }).matches(/^[\w-]+$/).withMessage("Use only letters, numbers, - and _ in the SKU."),
+    nullableInteger(body("variants.*.price"), "Price"),
+    nullableInteger(body("variants.*.image"), "Picture", { max: 7 }),
   ];
 };
-export const createProduct = [...productFields(true), integer(body("stock").optional(), "Stock", { max: 1_000_000 })];
+export const createProduct = [
+  ...productFields(true),
+  integer(body("stock").optional(), "Stock", { max: 1_000_000 }),
+  integer(body("variants.*.stock").optional(), "Stock", { max: 1_000_000 }),
+];
 export const updateProduct = [id, ...productFields(false)];
 export const adminProductList = [
   ...page,
@@ -212,6 +229,7 @@ export const updateCategory = [id, ...categoryFields(false)];
 
 export const adjustStock = [
   id,
+  objectId(body("variant").optional(), "Option"),
   body("change").custom((v) => Number.isInteger(v) && v !== 0 && Math.abs(v) <= 100_000).withMessage("Enter how many units to add or remove."),
   oneOf(body("type"), "reason", ["restock", "correction", "damage"]),
   optionalText(body("note"), "Note", 300),

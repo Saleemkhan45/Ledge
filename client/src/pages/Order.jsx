@@ -42,7 +42,7 @@ function ReturnDialog({ order, returns, onClose }) {
           const left = item.quantity - returned(item._id);
           return (
             <div key={item._id} className="flex min-h-12 items-center justify-between gap-4">
-              <span id={`item-${item._id}`}>{item.name}</span>
+              <span id={`item-${item._id}`}>{item.name}{item.variantLabel && ` (${item.variantLabel})`}</span>
               {left > 0 ? (
                 <select aria-labelledby={`item-${item._id}`} className="input w-auto!" value={picked[item._id] || 0} onChange={(e) => { setPicked({ ...picked, [item._id]: Number(e.target.value) }); form.setErrors({}); }}>
                   {Array.from({ length: left + 1 }, (_, n) => <option key={n} value={n}>{n || "Keep"}</option>)}
@@ -73,10 +73,12 @@ function BuyAgain({ items }) {
       const { products } = await find({ ids: [...new Set(items.map((i) => i.product))].sort().join(",") }).unwrap();
       let added = 0;
       let short = 0;
-      for (const { product, quantity } of items) {
-        const free = (products.find((p) => p._id === product)?.stock || 0) - (cart.find((i) => i.product === product)?.quantity || 0);
+      for (const { product, variant = null, quantity } of items) {
+        // For an option, the product's total stock is an upper limit; the cart then checks the option's own stock.
+        const inCart = cart.filter((i) => i.product === product).reduce((sum, i) => sum + i.quantity, 0);
+        const free = (products.find((p) => p._id === product)?.stock || 0) - inCart;
         const take = Math.max(0, Math.min(quantity, free));
-        if (take) dispatch(itemAdded({ product, quantity: take }));
+        if (take) dispatch(itemAdded({ product, variant, quantity: take }));
         added += take;
         short += quantity - take;
       }
@@ -153,6 +155,7 @@ export default function Order() {
               <div className="aspect-4/5 w-18 shrink-0 overflow-hidden bg-sand"><ProductImage image={{ url: item.image }} name="" /></div>
               <div className="grow">
                 <p className="font-display text-lg leading-tight">{item.name}</p>
+                {item.variantLabel && <p className="mt-0.5 text-sm">{item.variantLabel}</p>}
                 <p className="mt-1 text-sm text-ink-soft">{item.quantity} × {money(item.unitPrice)}</p>
               </div>
               <p>{money(item.unitPrice * item.quantity)}</p>

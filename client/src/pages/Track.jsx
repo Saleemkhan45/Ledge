@@ -17,7 +17,7 @@ const lastOrder = () => {
 
 const Items = ({ order }) => (
   <ul className="mt-8 grid gap-1 border-t border-ink/15 pt-6">
-    {order.items.map((item) => <li key={item.name}>{item.quantity} × {item.name}</li>)}
+    {order.items.map((item, i) => <li key={i}>{item.quantity} × {item.name}{item.variantLabel && ` (${item.variantLabel})`}</li>)}
   </ul>
 );
 

@@ -1,4 +1,5 @@
 import Order from "../models/Order.js";
+import Product from "../models/Product.js";
 import Return from "../models/Return.js";
 import { getSettings } from "../models/Settings.js";
 import AppError, { notFound } from "../utils/AppError.js";
@@ -40,7 +41,7 @@ export async function requestReturn({ user, orderId, items, reason, details }) {
       if (quantity > item.quantity - already) {
         throw new AppError(409, `You can return at most ${item.quantity - already} of ${item.name}.`, "RETURN");
       }
-      lines.push({ orderItem: item._id, product: item.product, name: item.name, quantity, unitPrice: item.unitPrice });
+      lines.push({ orderItem: item._id, product: item.product, variant: item.variant || null, name: item.variantLabel ? `${item.name} (${item.variantLabel})` : item.name, quantity, unitPrice: item.unitPrice });
     }
     const [doc] = await Return.create(
       [{ order: order._id, user: user._id, items: lines, reason, details, refundAmount: refundValue(order, lines) }],
@@ -74,7 +75,9 @@ export async function updateReturn({ returnId, status, staffNote, restock, by })
     await refundPayment({ orderId: current.order, amount: current.refundAmount, reason: "Return", key: `return-${current._id}`, by });
   }
 
+  const byHand = []; // items whose product got options after it was ordered, so it isn't known which one to stock
   const updated = await withTransaction(async (session) => {
+    byHand.length = 0;
     const set = { status };
     if (staffNote !== undefined) set.staffNote = staffNote;
     if (status === "received" && restock) set.restocked = true;
@@ -82,12 +85,19 @@ export async function updateReturn({ returnId, status, staffNote, restock, by })
     if (!doc) throw new AppError(409, "Someone else just changed this return. Reload it and try again.", "CONFLICT");
     if (set.restocked) {
       for (const item of doc.items) {
-        await moveStock(session, { product: item.product, change: item.quantity, type: "return", order: doc.order, by });
+        if (!item.variant && (await Product.exists({ _id: item.product, "variants.0": { $exists: true } }).session(session))) {
+          byHand.push(item);
+          continue;
+        }
+        await moveStock(session, { product: item.product, variant: item.variant, change: item.quantity, type: "return", order: doc.order, by });
       }
     }
     return doc;
   });
 
+  for (const item of byHand) {
+    await notifyStaff("inventory.adjust", { type: "stock", title: `Put back by hand: ${item.quantity} × ${item.name}`, body: "This product now has options, so choose which one under Inventory.", link: `/inventory` });
+  }
   if (COPY[status]) {
     const [heading, line] = COPY[status];
     const order = await Order.findById(updated.order);

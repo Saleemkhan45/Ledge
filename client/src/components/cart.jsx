@@ -3,7 +3,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import { useMoney } from "../hooks/index.js";
 import { useQuoteQuery, useSettingsQuery } from "../services/api.js";
-import { couponSet, itemRemoved, quantitySet } from "../store/cartSlice.js";
+import { couponSet, itemRemoved, lineKey, quantitySet, sameLine } from "../store/cartSlice.js";
 import { savedForLater } from "../store/shelfSlice.js";
 import { MovingList } from "./motion.jsx";
 import { ProductImage } from "./products.jsx";
@@ -80,15 +80,27 @@ export function FreeDelivery({ quote }) {
   );
 }
 
-/** Things that have left the range since they were added. */
+/** Things that have left the range since they were added, or that got options since and need one chosen. */
 export function GoneItems({ quote }) {
   const dispatch = useDispatch();
   const gone = quote.issues.filter((i) => i.code === "UNAVAILABLE");
-  if (!gone.length) return null;
+  const choose = quote.issues.filter((i) => i.code === "CHOOSE_OPTION");
+  if (!gone.length && !choose.length) return null;
+  const remove = (list) => list.forEach((i) => dispatch(itemRemoved({ product: i.product, variant: i.variant })));
   return (
-    <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 bg-tint-ochre p-4 sm:px-6">
-      <p>{gone.length === 1 ? "One item is no longer sold." : `${gone.length} items are no longer sold.`}</p>
-      <button type="button" className="link min-h-11" onClick={() => gone.forEach((i) => dispatch(itemRemoved(i.product)))}>Remove from cart</button>
+    <div role="alert" className="mb-6 grid gap-2 bg-tint-ochre p-4 sm:px-6">
+      {gone.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p>{gone.length === 1 ? "One item is no longer sold." : `${gone.length} items are no longer sold.`}</p>
+          <button type="button" className="link min-h-11" onClick={() => remove(gone)}>Remove from cart</button>
+        </div>
+      )}
+      {choose.map((issue) => (
+        <div key={issue.product} className="flex flex-wrap items-center justify-between gap-3">
+          <p>{issue.message} It now comes in more than one, so it was left out.</p>
+          <button type="button" className="link min-h-11" onClick={() => remove([issue])}>Remove from cart</button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -98,10 +110,12 @@ export function CartLines({ items, quote, small = false, ...props }) {
   const dispatch = useDispatch();
   const money = useMoney();
   return (
-    <MovingList items={quote.lines} idOf={(line) => line.product} itemClassName="border-b border-ink/12" {...props}>
+    <MovingList items={quote.lines} idOf={lineKey} itemClassName="border-b border-ink/12" {...props}>
       {(line) => {
-        const issue = quote.issues.find((i) => i.product === line.product);
-        const quantity = items.find((i) => i.product === line.product)?.quantity ?? line.quantity;
+        const id = { product: line.product, variant: line.variant };
+        const issue = quote.issues.find((i) => sameLine(i, id));
+        const quantity = items.find((i) => sameLine(i, id))?.quantity ?? line.quantity;
+        const fullName = line.variantLabel ? `${line.name} (${line.variantLabel})` : line.name;
         return (
           <div className={`grid gap-x-4 ${small ? "grid-cols-[5.5rem_1fr] py-5" : "grid-cols-[6.5rem_1fr] py-7 sm:grid-cols-[9rem_1fr] sm:gap-x-8"}`}>
             <Link to={`/products/${line.slug}`} tabIndex={-1} aria-hidden="true" className="block aspect-4/5 self-start overflow-hidden bg-sand"><ProductImage image={{ url: line.image }} name="" /></Link>
@@ -110,17 +124,18 @@ export function CartLines({ items, quote, small = false, ...props }) {
                 <h3 className={small ? "text-lg!" : "text-xl! sm:text-2xl!"}><Link to={`/products/${line.slug}`} className="underline-offset-4 hover:underline">{line.name}</Link></h3>
                 <p className="font-medium">{money(line.unitPrice * quantity)}</p>
               </div>
+              {line.variantLabel && <p className="mt-0.5 text-sm">{line.variantLabel}</p>}
               {quantity > 1 && <p className="mt-0.5 text-sm text-ink-soft">{money(line.unitPrice)} each</p>}
               {issue && (
                 <p role="alert" className="mt-1 text-sm font-medium text-bad">
                   {issue.message}{" "}
-                  {issue.available > 0 && <button type="button" className="link" onClick={() => dispatch(quantitySet({ product: line.product, quantity: issue.available }))}>Change to {issue.available}</button>}
+                  {issue.available > 0 && <button type="button" className="link" onClick={() => dispatch(quantitySet({ ...id, quantity: issue.available }))}>Change to {issue.available}</button>}
                 </p>
               )}
               <div className="mt-auto flex flex-wrap items-center gap-x-5 pt-3">
-                <Quantity small={small} value={quantity} max={line.stock} label={`Quantity of ${line.name}`} onChange={(q) => dispatch(quantitySet({ product: line.product, quantity: q }))} />
-                <button type="button" className="link min-h-11 text-sm" onClick={() => dispatch(itemRemoved(line.product))}>Remove<span className="sr-only"> {line.name}</span></button>
-                {!small && <button type="button" className="link min-h-11 text-sm" onClick={() => { dispatch(savedForLater({ product: line.product, quantity })); dispatch(itemRemoved(line.product)); }}>Save for later<span className="sr-only">: {line.name}</span></button>}
+                <Quantity small={small} value={quantity} max={line.stock} label={`Quantity of ${fullName}`} onChange={(q) => dispatch(quantitySet({ ...id, quantity: q }))} />
+                <button type="button" className="link min-h-11 text-sm" onClick={() => dispatch(itemRemoved(id))}>Remove<span className="sr-only"> {fullName}</span></button>
+                {!small && <button type="button" className="link min-h-11 text-sm" onClick={() => { dispatch(savedForLater({ ...id, label: line.variantLabel, quantity })); dispatch(itemRemoved(id)); }}>Save for later<span className="sr-only">: {fullName}</span></button>}
               </div>
             </div>
           </div>

@@ -20,7 +20,8 @@ export async function getCart(req, res) {
 const saveCart = (user, items) =>
   Cart.findOneAndUpdate({ user }, { $set: { items } }, { upsert: true, returnDocument: "after", runValidators: true }).lean();
 
-const unique = (items) => [...new Map(items.map((i) => [String(i.product), i])).values()];
+const keyOf = (i) => `${i.product}:${i.variant || ""}`;
+const unique = (items) => [...new Map(items.map((i) => [keyOf(i), { product: i.product, variant: i.variant || null, quantity: i.quantity }])).values()];
 
 export async function replaceCart(req, res) {
   const cart = await saveCart(req.user._id, unique(req.valid.body.items || []));
@@ -30,11 +31,12 @@ export async function replaceCart(req, res) {
 /** Joins the cart a guest filled before signing in with the saved one. The larger quantity wins, so signing in twice doesn't double it. */
 export async function mergeCart(req, res) {
   const saved = await Cart.findOne({ user: req.user._id }).lean();
-  const merged = new Map((saved?.items || []).map((i) => [String(i.product), i.quantity]));
-  for (const { product, quantity } of req.valid.body.items || []) {
-    merged.set(product, Math.max(merged.get(product) || 0, quantity));
+  const merged = new Map((saved?.items || []).map((i) => [keyOf(i), { product: i.product, variant: i.variant || null, quantity: i.quantity }]));
+  for (const item of req.valid.body.items || []) {
+    const key = keyOf(item);
+    merged.set(key, { product: item.product, variant: item.variant || null, quantity: Math.max(merged.get(key)?.quantity || 0, item.quantity) });
   }
-  const cart = await saveCart(req.user._id, [...merged].slice(0, 50).map(([product, quantity]) => ({ product, quantity })));
+  const cart = await saveCart(req.user._id, [...merged.values()].slice(0, 50));
   res.json({ success: true, items: cart.items });
 }
 
@@ -104,7 +106,7 @@ export async function trackOrder(req, res) {
     order: {
       orderNumber, status, paymentStatus, paymentMethod, tracking, createdAt, total, currency,
       statusHistory: statusHistory.map(({ status: s, at }) => ({ status: s, at })),
-      items: order.items.map(({ name, image, quantity }) => ({ name, image, quantity })),
+      items: order.items.map(({ name, variantLabel, image, quantity }) => ({ name, variantLabel, image, quantity })),
     },
   });
 }

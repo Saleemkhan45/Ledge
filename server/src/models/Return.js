@@ -9,7 +9,8 @@ const returnSchema = new mongoose.Schema(
         _id: false,
         orderItem: { type: mongoose.Schema.Types.ObjectId, required: true },
         product: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
-        name: String,
+        variant: { type: mongoose.Schema.Types.ObjectId, default: null },
+        name: String, // with the option, such as "Desk lamp (Brass)"
         quantity: { type: Number, required: true, min: 1 },
       },
     ],

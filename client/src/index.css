@@ -166,6 +166,13 @@
   .choice {
     @apply flex cursor-pointer gap-4 rounded-ui border border-ink/25 bg-white p-4 transition-colors duration-200 hover:border-ink/60 has-checked:border-forest has-checked:shadow-[inset_0_0_0_1px_var(--color-forest)] sm:p-5;
   }
+  /* One choice of a colour, size or finish. The radio inside is hidden, so its focus shows on the label. */
+  .chip {
+    @apply inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-ui border border-ink/30 bg-white px-4 text-[0.95rem] transition-colors duration-200 hover:border-ink/70 has-checked:border-forest has-checked:bg-forest has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-forest;
+  }
+  .chip:has(:checked) .line-through {
+    @apply decoration-white/70;
+  }
   .skeleton {
     @apply animate-pulse bg-sand;
   }
@@ -242,6 +249,10 @@
   translate: 0 1.5rem;
   opacity: 0;
 }
+.sheet-full {
+  @apply fixed inset-0 h-dvh w-screen;
+  opacity: 0;
+}
 .sheet[open] {
   translate: 0 0;
   opacity: 1;
@@ -261,6 +272,9 @@
   }
   .sheet-center[open] {
     translate: 0 1.5rem;
+    opacity: 0;
+  }
+  .sheet-full[open] {
     opacity: 0;
   }
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useDispatch } from "react-redux";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { BuyBox, Promises } from "../components/buy.jsx";
+import { BuyBox, Promises, useVariant } from "../components/buy.jsx";
 import { CompareButton } from "../components/CompareButton.jsx";
 import { ProductGallery } from "../components/ProductGallery.jsx";
 import { ProductGrid, ProductImage, useCartAdd } from "../components/products.jsx";
@@ -56,8 +56,8 @@ function DeliveryText() {
 }
 
 /** Follows along on a phone once the main button has scrolled away. */
-function BuyBar({ product, watch }) {
-  const { left, add } = useCartAdd(product);
+function BuyBar({ product, variant, watch }) {
+  const { left, add } = useCartAdd(product, variant);
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (!watch.current) return undefined;
@@ -69,8 +69,8 @@ function BuyBar({ product, watch }) {
   return (
     <div inert={!shown} className={`fixed inset-x-0 bottom-0 z-30 flex items-center gap-4 border-t border-ink/12 bg-ivory px-5 py-3 transition-transform duration-400 ease-soft lg:hidden ${shown ? "" : "translate-y-full"}`}>
       <div className="min-w-0 grow">
-        <p className="truncate font-display text-lg leading-tight">{product.name}</p>
-        <Price price={product.price} className="text-sm" />
+        <p className="truncate font-display text-lg leading-tight">{product.name}{variant && <span className="font-sans text-sm"> {variant.values.join(" / ")}</span>}</p>
+        <Price price={variant?.price ?? product.price} className="text-sm" />
       </div>
       <Button className="min-h-12! shrink-0 px-5!" onClick={() => add(1)}>Add to cart</Button>
     </div>
@@ -98,6 +98,7 @@ export default function Product() {
   const buttons = useRef(null);
   useTitle(data?.product.name || "Product");
   const dispatch = useDispatch();
+  const choice = useVariant(data?.product);
   const id = data?.product._id;
   useEffect(() => {
     if (id) dispatch(viewed(id));
@@ -110,11 +111,12 @@ export default function Product() {
   const { product, reviews, related } = data;
   const category = product.category;
   const room = roomOf(product.slug);
+  const { variant } = choice;
 
   return (
     <>
       <div className={FRAME}>
-        <ProductGallery key={product._id} product={product} stacked />
+        <ProductGallery key={product._id} product={product} stacked show={variant?.image ?? (variant ? 0 : null)} />
 
         <div className={`self-start lg:sticky lg:top-18 ${SIDE}`}>
           <nav aria-label="You are here" className="text-[0.95rem] text-ink-soft">
@@ -124,17 +126,17 @@ export default function Product() {
             </ol>
           </nav>
           <h1 className="mt-3 text-[clamp(2.6rem,1.6rem+3vw,4.6rem)]!">{product.name}</h1>
-          <Price price={product.price} compareAt={product.compareAtPrice} className="mt-5 text-2xl" />
+          <Price price={variant?.price ?? product.price} compareAt={product.compareAtPrice} className="mt-5 text-2xl" />
           {product.ratingCount > 0 && <a href="#reviews" className="mt-3 inline-flex min-h-8 items-center"><Stars value={product.ratingAverage} count={product.ratingCount} /></a>}
           <p className="mt-6 max-w-prose whitespace-pre-line text-[1.05rem] leading-relaxed">{product.description}</p>
-          <div className="mt-8"><BuyBox product={product} buttonRef={buttons} /></div>
+          <div className="mt-8"><BuyBox product={product} choice={choice} buttonRef={buttons} /></div>
           <CompareButton id={product._id} name={product.name} text className="link mt-3 inline-flex min-h-11 items-center gap-2.5" />
           <Promises className="mt-6 border-t border-ink/15 pt-6" />
 
           <div className="mt-8 border-t border-ink/15">
             <Fold title="Specifications" open={product.specs?.length > 0}>
               <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-6 gap-y-2.5">
-                {[...(product.specs || []), { label: "SKU", value: product.sku }].map(({ label, value }) => (
+                {[...(product.specs || []), { label: "SKU", value: variant?.sku || product.sku }].map(({ label, value }) => (
                   <div key={label} className="contents"><dt className="text-ink-soft">{label}</dt><dd>{value}</dd></div>
                 ))}
               </dl>
@@ -181,7 +183,7 @@ export default function Product() {
         </section>
       )}
       <RecentlyViewed except={product._id} className="mt-24 lg:mt-36" />
-      <BuyBar product={product} watch={buttons} />
+      <BuyBar product={product} variant={choice.variant} watch={buttons} />
     </>
   );
 }

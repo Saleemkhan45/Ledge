@@ -30,7 +30,7 @@ export function createCheckout(order, payment) {
             unit_amount: payment.amount,
             product_data: {
               name: `Order ${order.orderNumber}`,
-              description: order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ").slice(0, 400),
+              description: order.items.map((i) => `${i.quantity} × ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`).join(", ").slice(0, 400),
             },
           },
         },
