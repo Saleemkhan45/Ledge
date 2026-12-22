@@ -129,7 +129,8 @@ export default function Product() {
             </ol>
           </nav>
           <h1 className="mt-3 text-[clamp(2.6rem,1.6rem+3vw,4.6rem)]!">{product.name}</h1>
-          <Price price={variant?.price ?? product.price} compareAt={product.compareAtPrice} className="mt-5 text-2xl" />
+          <Price price={variant?.price ?? product.price} compareAt={variant?.compareAtPrice ?? product.compareAtPrice} className="mt-5 text-2xl" />
+          {product.sale && <p className="mt-2 text-clay-dark">{product.sale.name}: {product.sale.percentOff}% off until {new Date(product.sale.endsAt).toLocaleString(undefined, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}.</p>}
           {product.ratingCount > 0 && <a href="#reviews" className="mt-3 inline-flex min-h-8 items-center"><Stars value={product.ratingAverage} count={product.ratingCount} /></a>}
           <p className="mt-6 max-w-prose whitespace-pre-line text-[1.05rem] leading-relaxed">{product.description}</p>
           <div className="mt-8"><BuyBox product={product} choice={choice} buttonRef={buttons} /></div>

@@ -53,6 +53,10 @@ router.get("/coupons", allow("coupons.read"), catalog.listCoupons);
 router.post("/coupons", allow("coupons.manage"), validate(v.createCoupon), catalog.createCoupon);
 router.patch("/coupons/:id", allow("coupons.manage"), validate(v.updateCoupon), catalog.updateCoupon);
 router.delete("/coupons/:id", allow("coupons.manage"), validate(v.id), catalog.deleteCoupon);
+router.get("/timed-sales", allow("coupons.read"), catalog.listSales);
+router.post("/timed-sales", allow("coupons.manage"), validate(v.createSale), catalog.createSale);
+router.patch("/timed-sales/:id", allow("coupons.manage"), validate(v.updateSale), catalog.updateSale);
+router.delete("/timed-sales/:id", allow("coupons.manage"), validate(v.id), catalog.deleteSale);
 
 router.get("/reviews", allow("reviews.moderate"), validate(v.page), catalog.listReviews);
 router.patch("/reviews/:id", allow("reviews.moderate"), validate(v.reviewVisibility), catalog.setReviewVisibility);

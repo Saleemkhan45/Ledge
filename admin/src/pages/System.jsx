@@ -99,11 +99,13 @@ function SettingsForm({ settings }) {
     if (!(taxRateBps >= 0 && taxRateBps <= 10_000)) errors.taxRateBps = "Enter a percentage from 0 to 100.";
     if (Object.keys(errors).length) return form.showErrors(errors);
     const { storeName, supportEmail, announcement, codEnabled } = v;
+    const businessAddress = (v.businessAddress || "").trim();
+    const taxNumber = (v.taxNumber || "").trim();
     const banner = {
       isActive: v["promo.isActive"], title: v["promo.title"].trim(), text: v["promo.text"].trim(), linkLabel: v["promo.linkLabel"].trim(), linkUrl: v["promo.linkUrl"].trim(), tone: v["promo.tone"],
       startsAt: v["promo.startsAt"] ? `${v["promo.startsAt"]}T00:00:00.000Z` : null, endsAt: v["promo.endsAt"] ? `${v["promo.endsAt"]}T23:59:59.000Z` : null,
     };
-    if (await run({ url: "/admin/settings", method: "PATCH", body: { storeName, supportEmail, announcement, codEnabled, shippingFee, freeShippingThreshold, expressEnabled: v.expressEnabled, expressFee, ...days, taxRateBps, returnWindowDays: Number(v.returnWindowDays), promo: banner } }, "Settings saved.", form.fail)) form.saved();
+    if (await run({ url: "/admin/settings", method: "PATCH", body: { storeName, supportEmail, announcement, businessAddress, taxNumber, codEnabled, shippingFee, freeShippingThreshold, expressEnabled: v.expressEnabled, expressFee, ...days, taxRateBps, returnWindowDays: Number(v.returnWindowDays), promo: banner } }, "Settings saved.", form.fail)) form.saved();
   };
   return (
     <form noValidate onSubmit={submit}>
@@ -112,6 +114,10 @@ function SettingsForm({ settings }) {
           <Field label="Store name" {...form.field("storeName")} maxLength={40} />
           <Field label="Support email" optional type="email" hint="Shown on the contact page and on receipts." {...form.field("supportEmail")} />
           <Field label="Announcement" optional hint="A line at the top of every page in the store." {...form.field("announcement")} maxLength={140} />
+        </Group>
+        <Group title="Invoices" about="Printed at the top of every invoice, next to your store name and support email.">
+          <Field label="Business address" optional as="textarea" rows={3} hint="The address your business is registered at." {...form.field("businessAddress")} maxLength={300} />
+          <Field label="Tax registration number" optional hint="For example your NTN, if the law where you sell asks for it on invoices." {...form.field("taxNumber")} maxLength={40} />
         </Group>
         <Group title="Home page banner" about="An offer or news, shown under the big picture on the home page.">
           <Check label="Show the banner" hint="It appears only between its first and last day, if you set them." {...form.check("promo.isActive")} />
@@ -180,9 +186,9 @@ export function SettingsPage() {
   );
 }
 
-const AREAS = [["auth", "Sign-ins"], ["product", "Products"], ["category", "Categories"], ["inventory", "Inventory"], ["order", "Orders"], ["refund", "Refunds"], ["return", "Returns"], ["customer", "Customers"], ["subscriber", "Newsletter"], ["coupon", "Coupons"], ["staff", "Staff"], ["settings", "Settings"], ["report", "Reports"], ["notification", "Messages"], ["review", "Reviews"]];
+const AREAS = [["auth", "Sign-ins"], ["product", "Products"], ["category", "Categories"], ["inventory", "Inventory"], ["order", "Orders"], ["refund", "Refunds"], ["return", "Returns"], ["customer", "Customers"], ["subscriber", "Newsletter"], ["coupon", "Coupons"], ["sale", "Timed sales"], ["staff", "Staff"], ["settings", "Settings"], ["report", "Reports"], ["notification", "Messages"], ["review", "Reviews"]];
 const AMOUNTS = ["price", "compareAtPrice", "shippingFee", "freeShippingThreshold", "expressFee", "minSubtotal", "maxDiscount", "amount"];
-const LABELS = { compareAtPrice: "Price before reduction", shippingFee: "Standard delivery fee", expressFee: "Express delivery fee", expressEnabled: "Express delivery", standardMinDays: "Standard delivery, fewest days", standardMaxDays: "Standard delivery, most days", expressMinDays: "Express delivery, fewest days", expressMaxDays: "Express delivery, most days", freeShippingThreshold: "Free delivery from", taxRateBps: "Tax", minSubtotal: "Minimum order", maxDiscount: "Largest discount", isActive: "Published or active", isFeatured: "Featured", codEnabled: "Cash on delivery", lowStockThreshold: "Low stock from", returnWindowDays: "Days to return", promo: "Home page banner" };
+const LABELS = { taxNumber: "Tax registration number", percentOff: "Percent off", appliesTo: "Products in the sale", compareAtPrice: "Price before reduction", shippingFee: "Standard delivery fee", expressFee: "Express delivery fee", expressEnabled: "Express delivery", standardMinDays: "Standard delivery, fewest days", standardMaxDays: "Standard delivery, most days", expressMinDays: "Express delivery, fewest days", expressMaxDays: "Express delivery, most days", freeShippingThreshold: "Free delivery from", taxRateBps: "Tax", minSubtotal: "Minimum order", maxDiscount: "Largest discount", isActive: "Published or active", isFeatured: "Featured", codEnabled: "Cash on delivery", lowStockThreshold: "Low stock from", returnWindowDays: "Days to return", promo: "Home page banner" };
 /** "storeName" -> "Store name" */
 const showField = (field) => LABELS[field] || field.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
 const showValue = (v, field, money) => (typeof v === "number" && AMOUNTS.includes(field) ? money(v) : typeof v === "number" && field === "taxRateBps" ? `${v / 100}%` : typeof v === "boolean" ? (v ? "yes" : "no") : v === null || v === "" ? "empty" : typeof v === "object" ? JSON.stringify(v) : String(v));

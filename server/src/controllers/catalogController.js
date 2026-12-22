@@ -9,12 +9,13 @@ import AppError, { notFound } from "../utils/AppError.js";
 import { env, features } from "../config/env.js";
 import { escapeRegex, minorDigits, pageMeta, paging } from "../utils/format.js";
 import { notifyStaff } from "../services/notificationService.js";
+import { liveSales, livePriceExpression, withSale } from "../services/saleService.js";
 
 const ON_SALE = { isActive: true, isArchived: false };
 const SORTS = {
   newest: { createdAt: -1, _id: -1 },
-  "price-asc": { price: 1, _id: 1 },
-  "price-desc": { price: -1, _id: 1 },
+  "price-asc": { livePrice: 1, _id: 1 },
+  "price-desc": { livePrice: -1, _id: 1 },
   popular: { soldCount: -1, _id: 1 },
   rating: { ratingAverage: -1, ratingCount: -1, _id: 1 },
 };
@@ -23,7 +24,9 @@ export const CARD_FIELDS = "name slug price compareAtPrice images stock category
 /** Says that something sells well without telling visitors how many were sold. */
 const BESTSELLER_FROM = 10;
 // A product with options says so. When its options cost different amounts, it shows the lowest as "from".
-export function toCard({ soldCount, variants, ...product }) {
+// Pass the live sales so a card shows today's price.
+export function toCard(row, sales = []) {
+  const { soldCount, variants, livePrice: _live, ...product } = withSale(row, sales);
   const card = { ...product, isBestseller: soldCount >= BESTSELLER_FROM };
   if (!variants?.length) return card;
   const prices = variants.map((v) => v.price ?? product.price);
@@ -42,7 +45,7 @@ export async function listProducts(req, res) {
   const { ids, q, category, minPrice, maxPrice, inStock, onSale, featured, bestselling, minRating, sort = "newest", ...rest } = req.valid.query;
   const p = paging({ limit: ids?.length || 12, ...rest });
   const filter = { ...ON_SALE };
-  if (ids) filter._id = { $in: ids };
+  if (ids) filter._id = { $in: ids.map((id) => new mongoose.Types.ObjectId(id)) }; // an aggregate doesn't convert IDs by itself
 
   if (category) {
     const found = await Category.findOne({ slug: category, isActive: true }).lean();
@@ -50,21 +53,28 @@ export async function listProducts(req, res) {
     const children = await Category.find({ parent: found._id, isActive: true }).distinct("_id");
     filter.category = { $in: [found._id, ...children] };
   }
-  if (minPrice !== undefined || maxPrice !== undefined) {
-    filter.price = { ...(minPrice !== undefined && { $gte: minPrice }), ...(maxPrice !== undefined && { $lte: maxPrice }) };
-  }
   if (inStock) filter.stock = { $gt: 0 };
-  if (onSale) filter.$expr = { $gt: ["$compareAtPrice", "$price"] };
   if (featured) filter.isFeatured = true;
   if (minRating) filter.ratingAverage = { $gte: minRating };
   if (bestselling) filter.soldCount = { $gte: 1 }; // only things people have really bought
   if (q) Object.assign(filter, await searchFilter(q, ON_SALE, ["name"]));
 
-  const [products, total] = await Promise.all([
-    Product.find(filter).select(ids ? `${CARD_FIELDS} specs` : CARD_FIELDS).sort(SORTS[sort]).skip(p.skip).limit(p.limit).populate("category", "name slug color").lean(),
-    Product.countDocuments(filter),
+  // Price filters, price sorting and "on sale" use today's price, timed sales included.
+  const sales = await liveSales();
+  const priced = {};
+  if (minPrice !== undefined || maxPrice !== undefined) {
+    priced.livePrice = { ...(minPrice !== undefined && { $gte: minPrice }), ...(maxPrice !== undefined && { $lte: maxPrice }) };
+  }
+  if (onSale) priced.$expr = { $or: [{ $gt: ["$compareAtPrice", "$price"] }, { $lt: ["$livePrice", "$price"] }] };
+  const fields = Object.fromEntries((ids ? `${CARD_FIELDS} specs` : CARD_FIELDS).split(" ").map((f) => [f, 1]));
+  const [{ rows, count }] = await Product.aggregate([
+    { $match: filter },
+    { $addFields: { livePrice: livePriceExpression(sales) } },
+    { $match: priced },
+    { $facet: { rows: [{ $sort: SORTS[sort] }, { $skip: p.skip }, { $limit: p.limit }, { $project: fields }], count: [{ $count: "n" }] } },
   ]);
-  res.json({ success: true, products: products.map(toCard), ...pageMeta(p, total) });
+  const products = await Product.populate(rows, { path: "category", select: "name slug color" });
+  res.json({ success: true, products: products.map((row) => toCard(row, sales)), ...pageMeta(p, count[0]?.n || 0) });
 }
 
 /** Accepts either the ID or the readable slug. */
@@ -73,11 +83,13 @@ export async function getProduct(req, res) {
   const match = /^[a-f\d]{24}$/i.test(key) ? { _id: key } : { slug: key };
   const product = await Product.findOne({ ...match, ...ON_SALE }).select("-isArchived -lowStockThreshold").populate("category", "name slug color").lean();
   if (!product) throw notFound("Product");
-  const [reviews, related] = await Promise.all([
+  const [reviews, related, sales] = await Promise.all([
     Review.find({ product: product._id, isHidden: false }).select("authorName rating comment createdAt").sort({ createdAt: -1 }).limit(20).lean(),
     Product.find({ ...ON_SALE, category: product.category?._id, _id: { $ne: product._id } }).select(CARD_FIELDS).sort({ soldCount: -1 }).limit(4).populate("category", "name slug color").lean(),
+    liveSales(),
   ]);
-  res.json({ success: true, product: { ...toCard(product), variants: product.variants || [] }, reviews, related: related.map(toCard) });
+  const live = withSale(product, sales);
+  res.json({ success: true, product: { ...toCard(live), variants: live.variants || [] }, reviews, related: related.map((row) => toCard(row, sales)) });
 }
 
 export async function listCategories(req, res) {

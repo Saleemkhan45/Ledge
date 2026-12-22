@@ -512,6 +512,62 @@ test("delivery methods: express costs its own fee, is checked on the server, and
   await call("post", `/orders/${placed.body.order.id}/cancel`, { token: ctx.customer }).expect(200);
 });
 
+test("timed sales: today's price everywhere, the bigger cut wins, and orders keep the price they were placed at", { skip }, async () => {
+  const DAY = 86_400_000;
+  const at = (offset) => new Date(Date.now() + offset).toISOString();
+  const sale = (body) => call("post", "/admin/timed-sales", { token: ctx.admin, body: { startsAt: at(-DAY), endsAt: at(DAY), ...body } });
+  const shown = async (slug) => (await call("get", `/products/${slug}`).expect(200)).body.product;
+  const mug = await Product.findById(ctx.mug).lean();
+  assert.deepEqual([mug.price, (await Product.findById(ctx.rare).lean()).price], [600, 5000]); // as earlier tests left them
+
+  await sale({ name: "Backwards", percentOff: 20, startsAt: at(DAY), endsAt: at(-DAY) }).expect(422);
+  await sale({ name: "Too much", percentOff: 95 }).expect(422);
+  await sale({ name: "Nothing chosen", percentOff: 20, appliesTo: "categories", categories: [] }).expect(422);
+
+  await sale({ name: "Later", percentOff: 50, startsAt: at(DAY), endsAt: at(2 * DAY) }).expect(201);
+  assert.equal((await shown("blue-mug")).price, 600, "a sale that hasn't started changes nothing");
+
+  // 25% off $6 is $4.50, rounded to the nearest whole dollar: $5. The database filters round the same way.
+  const mugWeek = await sale({ name: "Mug week", percentOff: 25, appliesTo: "categories", categories: [String(mug.category)] }).expect(201);
+  const blue = await shown("blue-mug");
+  assert.deepEqual([blue.price, blue.compareAtPrice, blue.sale.name, blue.sale.percentOff], [500, 600, "Mug week", 25]);
+  const list = (query) => call("get", `/products?q=mug&${query}`).expect(200).then((r) => r.body.products);
+  assert.deepEqual((await list("sort=price-asc")).map((p) => [p.name, p.price]), [["Blue mug", 500], ["Rare mug", 3800]]);
+  assert.equal((await list("onSale=true")).length, 2);
+  assert.deepEqual((await list("maxPrice=500")).map((p) => p.name), ["Blue mug"]);
+  assert.equal((await list("minPrice=501&maxPrice=600")).length, 0, "its regular price no longer counts");
+
+  await sale({ name: "Rare deal", percentOff: 40, appliesTo: "products", products: [ctx.rare] }).expect(201);
+  assert.equal((await shown("rare-mug")).price, 3000, "the bigger cut wins, they don't add up");
+  assert.equal((await shown("blue-mug")).price, 500);
+
+  const items = [{ product: ctx.mug, quantity: 1 }];
+  assert.equal((await call("post", "/cart/quote", { body: { items } }).expect(200)).body.quote.lines[0].unitPrice, 500);
+  const placed = await buy({ token: ctx.customer, items });
+  assert.equal(placed.status, 201, JSON.stringify(placed.body));
+  const orderId = placed.body.order.id;
+
+  await call("patch", `/admin/timed-sales/${mugWeek.body.sale._id}`, { token: ctx.admin, body: { isActive: false } }).expect(200);
+  const after = await shown("blue-mug");
+  assert.deepEqual([after.price, after.compareAtPrice ?? null, after.sale], [600, null, undefined]);
+  assert.equal((await Order.findById(orderId).lean()).items[0].unitPrice, 500, "the order keeps its price");
+
+  const { sales } = (await call("get", "/admin/timed-sales", { token: ctx.admin }).expect(200)).body;
+  assert.equal(sales.length, 3);
+  for (const s of sales) await call("delete", `/admin/timed-sales/${s._id}`, { token: ctx.admin }).expect(200);
+  await call("get", "/admin/timed-sales", { token: ctx.customer }).expect(403);
+  await call("post", `/orders/${orderId}/cancel`, { token: ctx.customer }).expect(200);
+});
+
+test("invoices carry the business details from the settings", { skip }, async () => {
+  await call("patch", "/admin/settings", { token: ctx.admin, body: { businessAddress: "1 Mall Road\nLahore", taxNumber: "NTN-1234567" } }).expect(200);
+  const order = await Order.findOne().lean();
+  const { seller } = (await call("get", `/admin/orders/${order._id}`, { token: ctx.admin }).expect(200)).body;
+  const { storeName } = await Settings.findById("store").lean();
+  assert.deepEqual([seller.businessAddress, seller.taxNumber, seller.storeName], ["1 Mall Road\nLahore", "NTN-1234567", storeName]);
+  await call("patch", "/admin/settings", { token: ctx.admin, body: { taxNumber: "x".repeat(41) } }).expect(422);
+});
+
 test("best sellers list only products that have really sold", { skip }, async () => {
   const { body } = await call("get", "/products?bestselling=true&sort=popular").expect(200);
   assert.ok(body.products.length > 0);

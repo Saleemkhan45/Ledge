@@ -1,6 +1,7 @@
 import Order from "../models/Order.js";
 import Payment from "../models/Payment.js";
 import Return from "../models/Return.js";
+import { getSettings } from "../models/Settings.js";
 import { notFound } from "../utils/AppError.js";
 import AppError from "../utils/AppError.js";
 import { can } from "../config/permissions.js";
@@ -36,11 +37,14 @@ export async function listOrders(req, res) {
 export async function getOrder(req, res) {
   const order = await Order.findById(req.valid.params.id).populate("user", "name email").lean();
   if (!order) throw notFound("Order");
-  const [payment, returns] = await Promise.all([
+  const [payment, returns, settings] = await Promise.all([
     Payment.findById(order.payment).populate("refunds.by", "name").lean(),
     Return.find({ order: order._id }).sort({ createdAt: -1 }).lean(),
+    getSettings(),
   ]);
-  res.json({ success: true, order, payment, returns, nextStatuses: nextStatuses(order) });
+  // Who the invoice is from. Sent with the order, because staff who print invoices may not be allowed to open the settings.
+  const seller = (({ storeName, supportEmail, businessAddress, taxNumber }) => ({ storeName, supportEmail, businessAddress, taxNumber }))(settings);
+  res.json({ success: true, order, payment, returns, seller, nextStatuses: nextStatuses(order) });
 }
 
 export async function updateStatus(req, res) {

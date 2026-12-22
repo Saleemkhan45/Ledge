@@ -21,7 +21,8 @@ function Contents({ slug }) {
         {product.category && <p className="text-ink-soft">{product.category.name}</p>}
         <h2 className="mt-1">{product.name}</h2>
         {product.ratingCount > 0 && <p className="mt-3"><Stars value={product.ratingAverage} count={product.ratingCount} /></p>}
-        <Price price={choice.variant?.price ?? product.price} compareAt={product.compareAtPrice} className="mt-4 text-xl" />
+        <Price price={choice.variant?.price ?? product.price} compareAt={choice.variant?.compareAtPrice ?? product.compareAtPrice} className="mt-4 text-xl" />
+        {product.sale && <p className="mt-1.5 text-clay-dark">{product.sale.name}, until {new Date(product.sale.endsAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}</p>}
         <p className="mb-8 mt-5 text-ink-soft">{product.description.split("\n")[0]}</p>
         <div className="mt-auto"><BuyBox product={product} choice={choice} /></div>
         <Link to={`/products/${product.slug}`} className="link mt-6 self-start">See all details</Link>

@@ -1,3 +1,4 @@
+import { SALE_SCOPES } from "../models/Sale.js";
 import { body, param, query } from "express-validator";
 import { GRANTABLE_PERMISSIONS, STAFF_ROLES } from "../config/permissions.js";
 import { CATEGORY_COLORS } from "../models/Category.js";
@@ -304,6 +305,25 @@ export const createCoupon = [
 ];
 export const updateCoupon = [id, ...couponFields(false)];
 
+const saleFields = (required) => {
+  const f = (name) => (required ? body(name) : body(name).optional());
+  const day = (name, label) => f(name).custom((v) => typeof v === "string" && !Number.isNaN(Date.parse(v))).withMessage(`Choose the ${label}.`).customSanitizer((v) => new Date(v));
+  return [
+    text(f("name"), "Name", { max: 60 }),
+    integer(f("percentOff"), "Percent off", { min: 1, max: 90 }),
+    day("startsAt", "first day"),
+    day("endsAt", "last day"),
+    oneOf(body("appliesTo").optional(), "set of products", SALE_SCOPES),
+    body("categories").optional().isArray({ max: 50 }).withMessage("Choose at most 50 categories."),
+    objectId(body("categories.*"), "Category"),
+    body("products").optional().isArray({ max: 200 }).withMessage("Choose at most 200 products."),
+    objectId(body("products.*"), "Product"),
+    boolean(body("isActive").optional(), "Active"),
+  ];
+};
+export const createSale = saleFields(true);
+export const updateSale = [id, ...saleFields(false)];
+
 export const reviewVisibility = [id, boolean(body("isHidden"), "Hidden")];
 export const message = [
   objectId(body("customer").optional(), "Customer"),
@@ -333,6 +353,8 @@ export const settings = [
   text(body("storeName").optional(), "Store name", { max: 40 }),
   optionalText(body("supportEmail"), "Support email", 254).custom((v) => v === "" || /^\S+@\S+\.\S+$/.test(v)).withMessage("Enter a valid email address."),
   optionalText(body("announcement"), "Announcement", 140),
+  optionalText(body("businessAddress"), "Business address", 300),
+  optionalText(body("taxNumber"), "Tax registration number", 40),
   integer(body("shippingFee").optional(), "Shipping fee"),
   integer(body("freeShippingThreshold").optional(), "Free shipping from"),
   ...["standardMinDays", "standardMaxDays", "expressMinDays", "expressMaxDays"].map((name) => integer(body(name).optional(), "Working days", { max: 60 })),

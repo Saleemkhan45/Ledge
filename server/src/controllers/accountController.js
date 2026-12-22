@@ -11,6 +11,7 @@ import User from "../models/User.js";
 import AppError, { notFound } from "../utils/AppError.js";
 import { isStaff } from "../config/permissions.js";
 import { CARD_FIELDS, toCard } from "./catalogController.js";
+import { liveSales } from "../services/saleService.js";
 import { visibleTo } from "../services/notificationService.js";
 import { emails } from "../services/emailService.js";
 import { clearCookie, createEmailChange, emailFromChangeCode, revokeAll, startSession } from "../services/tokenService.js";
@@ -124,7 +125,8 @@ export async function getWishlist(req, res) {
     .select(CARD_FIELDS)
     .populate("category", "name slug color")
     .lean();
-  res.json({ success: true, products: products.map(toCard) });
+  const sales = await liveSales();
+  res.json({ success: true, products: products.map((row) => toCard(row, sales)) });
 }
 
 export async function addToWishlist(req, res) {

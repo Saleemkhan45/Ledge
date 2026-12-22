@@ -1,6 +1,6 @@
 import {
   Bell, Boxes, ChartColumn, CreditCard, FileClock, FolderTree, LayoutDashboard, LogOut, Mail, Menu, Package, RotateCcw,
-  Settings, ShieldCheck, ShoppingBag, Star, TicketPercent, Users, X,
+  Settings, ShieldCheck, ShoppingBag, Star, TicketPercent, Timer, Users, X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
@@ -24,6 +24,7 @@ const GROUPS = [
     ["Categories", "/categories", FolderTree, "categories.manage"],
     ["Inventory", "/inventory", Boxes, "inventory.read"],
     ["Coupons", "/coupons", TicketPercent, "coupons.read"],
+    ["Timed sales", "/timed-sales", Timer, "coupons.read"],
   ]],
   ["People", [
     ["Customers", "/customers", Users, "customers.read"],

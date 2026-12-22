@@ -24,6 +24,7 @@ const PAGES = [
   ["categories", "categories.manage", page(catalog, "Categories")],
   ["inventory", "inventory.read", page(catalog, "Inventory")],
   ["coupons", "coupons.read", page(catalog, "Coupons")],
+  ["timed-sales", "coupons.read", page(catalog, "TimedSales")],
   ["reviews", "reviews.moderate", page(catalog, "Reviews")],
   ["customers", "customers.read", page(people, "Customers")],
   ["customers/:id", "customers.read", page(people, "Customer")],

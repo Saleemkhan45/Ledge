@@ -15,6 +15,7 @@ import { closeCheckout, createCheckout, getCheckout } from "./stripeService.js";
 import { notifyStaff, notifyUser } from "./notificationService.js";
 import { emails } from "./emailService.js";
 import { money } from "../utils/format.js";
+import { liveSales, salePrice, withSale } from "./saleService.js";
 
 /** Joins repeated products (and options) into one line, so stock is checked against the full quantity. */
 function mergeItems(items) {
@@ -38,11 +39,15 @@ const couponUses = (code, { user, email }, session = null) =>
 export async function quote({ items, couponCode, delivery = "standard", user = null, email = null }) {
   const settings = await getSettings();
   const wanted = mergeItems(items);
-  const products = await Product.find({ _id: { $in: wanted.map((i) => i.product) }, isActive: true, isArchived: false })
-    .select("name slug price compareAtPrice images sku stock category options variants")
-    .populate("category", "name slug color")
-    .lean();
-  const byId = new Map(products.map((p) => [String(p._id), p]));
+  const [products, sales] = await Promise.all([
+    Product.find({ _id: { $in: wanted.map((i) => i.product) }, isActive: true, isArchived: false })
+      .select("name slug price compareAtPrice images sku stock category options variants")
+      .populate("category", "name slug color")
+      .lean(),
+    liveSales(),
+  ]);
+  // Today's prices: a timed sale running now is charged, one that has ended is not.
+  const byId = new Map(products.map((p) => [String(p._id), withSale(p, sales)]));
 
   const lines = [];
   const issues = [];
@@ -88,6 +93,7 @@ export async function quote({ items, couponCode, delivery = "standard", user = n
       image: product.images[variant?.image ?? 0]?.url || product.images[0]?.url || "",
       category: product.category,
       unitPrice,
+      percentOff: product.sale?.percentOff || 0, // a timed sale's cut, already in unitPrice
       quantity,
       stock,
       lineTotal: unitPrice * quantity,
@@ -201,7 +207,8 @@ async function placeOrder(session, { priced, owner, email, shippingAddress, paym
 
   for (const line of priced.lines) {
     const product = await moveStock(session, { product: line.product, variant: line.variant, change: -line.quantity, type: "sale", order: order._id, onlyIfOnSale: true });
-    const price = line.variant ? (product.variants.id(line.variant)?.price ?? product.price) : product.price;
+    const regular = line.variant ? (product.variants.id(line.variant)?.price ?? product.price) : product.price;
+    const price = line.percentOff ? salePrice(regular, line.percentOff) : regular;
     if (price !== line.unitPrice) throw new AppError(409, "A price just changed. Review your cart and try again.", "CART_CHANGED");
   }
 

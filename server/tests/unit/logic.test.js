@@ -12,6 +12,7 @@ const { sniffImage } = await import("../../src/middleware/upload.js");
 const { isSafeImageUrl } = await import("../../src/validators/index.js");
 const { cleanSetting, findEnvProblems, env } = await import("../../src/config/env.js");
 const { livePromo } = await import("../../src/models/Settings.js");
+const { salePrice, saleFor, withSale } = await import("../../src/services/saleService.js");
 
 const settings = { shippingFee: 600, freeShippingThreshold: 7500, taxRateBps: 825 };
 const coupon = (over = {}) => ({ isActive: true, type: "percent", value: 10, minSubtotal: 0, maxDiscount: null, usageLimit: null, perCustomerLimit: null, usedCount: 0, ...over });
@@ -164,4 +165,20 @@ test("the home page banner shows only while it is on, has a headline and is with
   assert.ok(livePromo({ ...promo, startsAt: new Date("2030-06-15T00:00:00Z"), endsAt: new Date("2030-06-15T23:59:59Z") }, now));
   assert.equal(livePromo(undefined, now), null);
   assert.equal("startsAt" in livePromo(promo, now), false); // only what the page needs
+});
+
+test("timed sales: whole-unit prices, never higher, and options cut by the same percentage", () => {
+  assert.equal(salePrice(1000, 25), 800, "$7.50 rounds to $8");
+  assert.equal(salePrice(999, 10), 900);
+  assert.equal(salePrice(50, 10), 50, "a price below one unit is never raised");
+  const sales = [
+    { name: "Big", percentOff: 40, appliesTo: "products", keys: new Set(["p1"]), endsAt: new Date() },
+    { name: "Small", percentOff: 10, appliesTo: "all", keys: new Set(), endsAt: new Date() },
+  ];
+  assert.equal(saleFor(sales, { _id: "p1", category: "c" }).name, "Big", "the bigger cut comes first");
+  assert.equal(saleFor(sales, { _id: "p2", category: "c" }).name, "Small");
+  const product = { _id: "p1", category: "c", price: 10_000, compareAtPrice: null, variants: [{ price: null }, { price: 20_000 }] };
+  const live = withSale(product, sales);
+  assert.deepEqual([live.price, live.compareAtPrice, live.variants[0].price, live.variants[1].price, live.variants[1].compareAtPrice], [6000, 10_000, null, 12_000, 20_000]);
+  assert.equal(withSale(product, []), product, "no sale, no change");
 });

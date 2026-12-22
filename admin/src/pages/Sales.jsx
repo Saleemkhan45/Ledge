@@ -1,7 +1,8 @@
-import { Check as Tick, Mail, MapPin, Phone, Truck } from "lucide-react";
+import { Check as Tick, Mail, MapPin, Phone, Printer, Truck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Button, Check, Confirm, Dialog, Facts, Field, Filters, formatDate, formatTime, Initials, label, Lead, METHODS, Page, Pages, Panel, Picture, Ready, REASONS, Status, Table } from "../components/ui.jsx";
+import { Invoice } from "../components/Invoice.jsx";
 import { useAction, useCan, useFilters, useForm, useMoney } from "../hooks.js";
 import { useReadQuery } from "../services/api.js";
 
@@ -115,7 +116,7 @@ export function Order() {
 
   return (
     <Ready query={query}>
-      {({ order, payment, returns, nextStatuses }) => {
+      {({ order, payment, returns, seller, nextStatuses }) => {
         const refundable = payment && ["paid", "partially_refunded"].includes(payment.status) && can("refunds.create");
         const next = nextStatuses.find((s) => s !== "cancelled");
         const advance = () => {
@@ -133,25 +134,26 @@ export function Order() {
         });
         return (
           <Page back={["/orders", "All orders"]} title={`Order ${order.orderNumber}`} intro={`Placed on ${formatTime(order.createdAt)}`} status={<span className="flex flex-wrap gap-2"><Status status={order.status} /><Status status={order.paymentStatus} /></span>} actions={
-            can("orders.update") && (
-              <>
-                {nextStatuses.includes("cancelled") && can("orders.cancel") && <Button variant="plain" onClick={cancel}>Cancel order</Button>}
-                {next && <Button busy={busy} onClick={advance}>{ACTION[next]}</Button>}
-              </>
-            )
+            <>
+              <Button variant="plain" onClick={() => window.print()}><Printer size={17} aria-hidden="true" />Print invoice</Button>
+              {can("orders.update") && nextStatuses.includes("cancelled") && can("orders.cancel") && <Button variant="plain" onClick={cancel}>Cancel order</Button>}
+              {can("orders.update") && next && <Button busy={busy} onClick={advance}>{ACTION[next]}</Button>}
+            </>
           }>
+            <Invoice order={order} payment={payment} seller={seller} />
             <Progress order={order} />
             {order.status === "pending" && <p className="mb-5 rounded-ui bg-tint-ochre p-5">Waiting for the customer's card payment. The order confirms itself when Stripe reports the money, or cancels if it isn't paid in about 30 minutes.</p>}
             <div className="grid items-start gap-5 lg:grid-cols-[1fr_21rem]">
               <div className="grid gap-5">
                 <Panel title="Items">
-                  <ul className="divide-y divide-line border-y border-line">
+                  {/* The columns follow the panel's own width, which is much narrower than the screen beside the customer details. */}
+                  <ul className="@container divide-y divide-line border-y border-line">
                     {order.items.map((i) => (
-                      <li key={i._id} className="grid grid-cols-[3rem_1fr_auto] items-center gap-x-4 py-3.5 sm:grid-cols-[3rem_1fr_auto_7rem]">
-                        <Picture url={i.image} className="w-12 max-sm:row-span-2 max-sm:self-start" />
-                        <span className="min-w-0"><span className="font-medium">{i.name}</span>{i.variantLabel && <span className="block">{i.variantLabel}</span>}<span className="block text-sm text-ink-soft">{i.sku}</span></span>
-                        <span className="text-ink-soft max-sm:col-start-2 max-sm:row-start-2">{i.quantity} × {money(i.unitPrice)}</span>
-                        <span className="text-right font-medium max-sm:col-start-3 max-sm:row-start-1">{money(i.quantity * i.unitPrice)}</span>
+                      <li key={i._id} className="grid grid-cols-[3rem_1fr_auto] items-center gap-x-4 py-3.5 @lg:grid-cols-[3rem_1fr_auto_7rem]">
+                        <Picture url={i.image} className="w-12 @max-lg:row-span-2 @max-lg:self-start" />
+                        <span className="min-w-0 wrap-break-word"><span className="font-medium">{i.name}</span>{i.variantLabel && <span className="block">{i.variantLabel}</span>}<span className="block text-sm text-ink-soft">{i.sku}</span></span>
+                        <span className="text-ink-soft @max-lg:col-start-2 @max-lg:row-start-2">{i.quantity} × {money(i.unitPrice)}</span>
+                        <span className="text-right font-medium @max-lg:col-start-3 @max-lg:row-start-1">{money(i.quantity * i.unitPrice)}</span>
                       </li>
                     ))}
                   </ul>

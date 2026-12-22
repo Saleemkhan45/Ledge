@@ -5,6 +5,7 @@ import Order from "../models/Order.js";
 import Product, { variantLabel } from "../models/Product.js";
 import { CANCELLABLE } from "../utils/orderStatus.js";
 import Review from "../models/Review.js";
+import Sale from "../models/Sale.js";
 import AppError, { notFound } from "../utils/AppError.js";
 import { withTransaction } from "../config/db.js";
 import { pageMeta, paging, slugify } from "../utils/format.js";
@@ -338,4 +339,55 @@ export async function setReviewVisibility(req, res) {
   await updateRating(review.product);
   await audit(req, isHidden ? "review.hide" : "review.show", { entity: "Review", entityId: review._id });
   res.json({ success: true, review });
+}
+
+// --- Timed sales ---
+
+export async function listSales(req, res) {
+  const sales = await Sale.find().sort({ startsAt: -1 }).limit(200).populate("categories", "name").populate("products", "name").lean();
+  res.json({ success: true, sales });
+}
+
+/** A sale covers what it says it covers, and only that. */
+async function checkSale(sale) {
+  if (sale.endsAt <= sale.startsAt) throw invalid("endsAt", "The last day can't be before the first day.");
+  if (sale.appliesTo !== "categories") sale.categories = [];
+  if (sale.appliesTo !== "products") sale.products = [];
+  if (sale.appliesTo === "categories") {
+    if (!sale.categories.length) throw invalid("categories", "Choose at least one category.");
+    if ((await Category.countDocuments({ _id: { $in: sale.categories } })) !== sale.categories.length) throw invalid("categories", "A chosen category no longer exists.");
+  }
+  if (sale.appliesTo === "products") {
+    if (!sale.products.length) throw invalid("products", "Choose at least one product.");
+    if ((await Product.countDocuments({ _id: { $in: sale.products } })) !== sale.products.length) throw invalid("products", "A chosen product no longer exists.");
+  }
+}
+
+const saleSummary = (sale) => `${sale.name}, ${sale.percentOff}% off`;
+
+export async function createSale(req, res) {
+  const sale = new Sale(req.valid.body);
+  await checkSale(sale);
+  await sale.save();
+  await audit(req, "sale.create", { entity: "Sale", entityId: sale._id, summary: saleSummary(sale) });
+  res.status(201).json({ success: true, sale });
+}
+
+export async function updateSale(req, res) {
+  const sale = await Sale.findById(req.valid.params.id);
+  if (!sale) throw notFound("Sale");
+  const before = sale.toObject();
+  sale.set(req.valid.body);
+  await checkSale(sale);
+  await sale.save();
+  await audit(req, "sale.update", { entity: "Sale", entityId: sale._id, summary: saleSummary(sale), changes: diff(before, sale.toObject(), Object.keys(req.valid.body)) });
+  res.json({ success: true, sale });
+}
+
+/** Orders already placed keep the price they were placed at. */
+export async function deleteSale(req, res) {
+  const sale = await Sale.findByIdAndDelete(req.valid.params.id);
+  if (!sale) throw notFound("Sale");
+  await audit(req, "sale.delete", { entity: "Sale", entityId: sale._id, summary: saleSummary(sale) });
+  res.json({ success: true });
 }

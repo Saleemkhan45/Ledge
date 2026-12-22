@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ImagePlus, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ImagePlus, Star, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -525,6 +525,148 @@ export function Coupons() {
         )}
       </Ready>
       <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} title={editing?._id ? `Edit ${editing.code}` : "Add coupon"}><CouponForm coupon={editing} onDone={() => setEditing(null)} /></Dialog>
+      <Confirm ask={ask} onClose={() => setAsk(null)} busy={busy} />
+    </Page>
+  );
+}
+
+// --- Timed sales ---
+
+/** A date and time in the browser's own time zone, as a datetime-local field wants it. */
+const localText = (v) => {
+  if (!v) return "";
+  const d = new Date(v);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+const saleStatus = (s, now = new Date()) => (!s.isActive ? "disabled" : new Date(s.endsAt) <= now ? "expired" : new Date(s.startsAt) > now ? "scheduled" : "active");
+const SCOPES = [["all", "Everything in the store"], ["categories", "Some categories"], ["products", "Some products"]];
+
+/** Search for products and collect the ones a sale covers. */
+function ProductPicker({ chosen, onChange, error }) {
+  const [q, setQ] = useState("");
+  const term = q.trim();
+  const skip = term.length < 2;
+  const { currentData, isFetching } = useReadQuery({ url: "/admin/products", q: term, limit: 8 }, { skip });
+  const has = (p) => chosen.some((c) => c._id === p._id);
+  return (
+    <div className="grid gap-3">
+      <Field label="Find products" hint="Type at least 2 letters of a name or SKU." value={q} onChange={(e) => setQ(e.target.value)} error={error} autoComplete="off" />
+      {!skip && (
+        <ul aria-label="Matching products" aria-busy={isFetching || undefined} className="divide-y divide-line rounded-ui border border-line bg-white">
+          {currentData?.products.length === 0 && <li className="px-4 py-3 text-ink-soft">No product matches “{term}”.</li>}
+          {currentData?.products.map((p) => (
+            <li key={p._id} className="flex items-center gap-3 px-4 py-2">
+              <Thumb product={p} className="w-8" />
+              <span className="min-w-0 grow truncate">{p.name}</span>
+              <button type="button" className="link min-h-9" disabled={has(p)} onClick={() => onChange([...chosen, { _id: p._id, name: p.name }])}>{has(p) ? "Added" : "Add"}<span className="sr-only"> {p.name}</span></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {chosen.length > 0 && (
+        <ul aria-label="Products in this sale" className="flex flex-wrap gap-2">
+          {chosen.map((p) => (
+            <li key={p._id} className="inline-flex items-center gap-1 rounded-ui border border-line bg-ivory py-1 pl-3 pr-1">
+              {p.name}
+              <button type="button" className="grid size-8 place-items-center rounded-ui hover:bg-ink/8" onClick={() => onChange(chosen.filter((c) => c._id !== p._id))}><X size={15} aria-hidden="true" /><span className="sr-only">Remove {p.name}</span></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SaleForm({ sale, onDone }) {
+  const [run, busy] = useAction();
+  const { data: categoryData } = useReadQuery({ url: "/admin/categories" });
+  const form = useForm({
+    name: sale.name || "", percentOff: sale.percentOff ? String(sale.percentOff) : "", startsAt: localText(sale.startsAt), endsAt: localText(sale.endsAt),
+    appliesTo: sale.appliesTo || "all", isActive: sale.isActive ?? true,
+  });
+  const [categories, setCategories] = useState(() => (sale.categories || []).map((c) => c._id));
+  const [products, setProducts] = useState(() => (sale.products || []).map(({ _id, name }) => ({ _id, name })));
+  const v = form.values;
+  const submit = async (e) => {
+    e.preventDefault();
+    const percentOff = Number(v.percentOff);
+    const errors = {};
+    if (!v.name.trim()) errors.name = "Give the sale a name, such as Winter sale.";
+    if (!(Number.isInteger(percentOff) && percentOff >= 1 && percentOff <= 90)) errors.percentOff = "Enter a whole number from 1 to 90.";
+    if (!v.startsAt) errors.startsAt = "Choose when the sale starts.";
+    if (!v.endsAt) errors.endsAt = "Choose when the sale ends.";
+    else if (v.startsAt && new Date(v.endsAt) <= new Date(v.startsAt)) errors.endsAt = "The end must be after the start.";
+    if (v.appliesTo === "categories" && !categories.length) errors.categories = "Choose at least one category.";
+    if (v.appliesTo === "products" && !products.length) errors.products = "Add at least one product.";
+    if (Object.keys(errors).length) return form.showErrors(errors);
+    const body = {
+      name: v.name.trim(), percentOff, startsAt: new Date(v.startsAt).toISOString(), endsAt: new Date(v.endsAt).toISOString(), appliesTo: v.appliesTo,
+      categories: v.appliesTo === "categories" ? categories : [], products: v.appliesTo === "products" ? products.map((p) => p._id) : [], isActive: v.isActive,
+    };
+    if (await run({ url: `/admin/timed-sales${sale._id ? `/${sale._id}` : ""}`, method: sale._id ? "PATCH" : "POST", body }, "Sale saved.", form.fail)) onDone();
+  };
+  return (
+    <form noValidate onSubmit={submit} className="grid items-start gap-5 sm:grid-cols-2">
+      <Field label="Name" hint="Shown to customers next to the price." {...form.field("name")} maxLength={60} />
+      <Field label="Percent off" inputMode="numeric" hint="From 1 to 90." {...form.field("percentOff")} />
+      <Field label="Starts" type="datetime-local" {...form.field("startsAt")} />
+      <Field label="Ends" type="datetime-local" {...form.field("endsAt")} />
+      <fieldset className="grid gap-1 sm:col-span-2">
+        <legend className="mb-1 font-medium">Products in the sale</legend>
+        {SCOPES.map(([value, text]) => (
+          <label key={value} className="flex min-h-10 cursor-pointer items-center gap-3">
+            <input type="radio" name="appliesTo" value={value} checked={v.appliesTo === value} onChange={() => form.set("appliesTo", value)} className="size-4.5 accent-forest" />{text}
+          </label>
+        ))}
+      </fieldset>
+      {v.appliesTo === "categories" && (
+        <fieldset className="sm:col-span-2" aria-describedby={form.errors.categories ? "sale-categories-error" : undefined}>
+          <legend className="mb-1 font-medium">Categories</legend>
+          <p className="mb-2 text-sm text-ink-soft">A category includes its sub-categories.</p>
+          <div className="grid gap-x-6 sm:grid-cols-2">
+            {(categoryData?.categories || []).map((c) => (
+              <Check key={c._id} label={c.name} checked={categories.includes(c._id)} onChange={(e) => { form.setErrors((x) => ({ ...x, categories: undefined })); setCategories(e.target.checked ? [...categories, c._id] : categories.filter((id) => id !== c._id)); }} />
+            ))}
+          </div>
+          {form.errors.categories && <p id="sale-categories-error" role="alert" className="mt-1 text-sm font-medium text-bad">{form.errors.categories}</p>}
+        </fieldset>
+      )}
+      {v.appliesTo === "products" && (
+        <div className="sm:col-span-2"><ProductPicker chosen={products} onChange={(next) => { form.setErrors((x) => ({ ...x, products: undefined })); setProducts(next); }} error={form.errors.products} /></div>
+      )}
+      <div className="sm:col-span-2"><Check label="Switched on" hint="Turn it off to stop the sale early without deleting it." {...form.check("isActive")} /></div>
+      <p className="text-sm text-ink-soft sm:col-span-2">If two sales cover the same product, the bigger cut applies. They never add up. Coupons still work on top.</p>
+      <Button type="submit" busy={busy} className="sm:col-span-2">Save sale</Button>
+    </form>
+  );
+}
+
+export function TimedSales() {
+  const can = useCan();
+  const query = useReadQuery({ url: "/admin/timed-sales" });
+  const [editing, setEditing] = useState(null);
+  const [ask, setAsk] = useState(null);
+  const [run, busy] = useAction();
+  const manage = can("coupons.manage");
+  const remove = (s) => setAsk({
+    title: `Delete ${s.name}?`, text: "Prices go back to normal at once. Orders already placed keep the price they were placed at.", action: "Delete sale",
+    onYes: async () => { await run({ url: `/admin/timed-sales/${s._id}`, method: "DELETE" }, "Sale deleted."); setAsk(null); },
+  });
+  const covers = (s) => (s.appliesTo === "all" ? "Everything" : s.appliesTo === "categories" ? s.categories.map((c) => c?.name).filter(Boolean).join(", ") : `${s.products.length} product${s.products.length === 1 ? "" : "s"}`);
+  return (
+    <Page title="Timed sales" intro="A percentage off that starts and ends by itself. Customers see the reduced price and the price before it." actions={manage && <Button onClick={() => setEditing({})}>Add sale</Button>}>
+      <Ready query={query}>
+        {({ sales }) => (
+          <Table caption="Timed sales" rows={sales} empty="No sales yet. Add one to take a percentage off for a set time." columns={[
+            { head: "Sale", cell: (s) => <Lead title={`${s.percentOff}% off`}>{s.name}</Lead> },
+            { head: "Covers", cell: (s) => covers(s) },
+            { head: "Status", cell: (s) => <Status status={saleStatus(s)} /> },
+            { head: "When", cell: (s) => <span className="whitespace-nowrap">{formatTime(s.startsAt)}<span className="block text-ink-soft">to {formatTime(s.endsAt)}</span></span> },
+            { head: "Actions", hideHead: true, right: true, cell: (s) => manage && <Actions><button type="button" className="link" onClick={() => setEditing(s)}>Edit<span className="sr-only"> {s.name}</span></button><button type="button" className="link" onClick={() => remove(s)}>Delete<span className="sr-only"> {s.name}</span></button></Actions> },
+          ]} />
+        )}
+      </Ready>
+      <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} title={editing?._id ? `Edit ${editing.name}` : "Add sale"}>{editing && <SaleForm sale={editing} onDone={() => setEditing(null)} />}</Dialog>
       <Confirm ask={ask} onClose={() => setAsk(null)} busy={busy} />
     </Page>
   );

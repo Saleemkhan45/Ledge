@@ -260,3 +260,25 @@ dialog[open]::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* The invoice (components/Invoice.jsx) prints on its own; on screen it isn't there. */
+.invoice {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 16mm;
+  }
+  body:has(> .invoice) {
+    background: white;
+    color: black;
+    font-size: 10.5pt;
+    line-height: 1.45;
+  }
+  body:has(> .invoice) > :not(.invoice) {
+    display: none !important;
+  }
+  .invoice {
+    display: block;
+  }
+}
