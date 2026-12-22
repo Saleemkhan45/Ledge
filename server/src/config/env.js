@@ -2,7 +2,13 @@ import dotenv from "dotenv";
 
 dotenv.config({ quiet: true });
 
-const raw = process.env;
+/**
+ * Hosting dashboards can keep a quote mark from a pasted `KEY="value"` line, often only the closing one. No setting
+ * here starts or ends with a quote, so stray ones and surrounding spaces are removed.
+ */
+export const cleanSetting = (value) => (typeof value === "string" ? value.trim().replace(/^["']+|["']+$/g, "").trim() : value);
+
+const raw = Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key, cleanSetting(value)]));
 const flag = (value, fallback) => (value === undefined || value === "" ? fallback : value === "true");
 const trimUrl = (value, fallback) => (value || fallback).replace(/\/+$/, "");
 

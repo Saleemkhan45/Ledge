@@ -10,7 +10,7 @@ const { decrypt, encrypt } = await import("../../src/utils/crypto.js");
 const { csvCell, escapeHtml, minorDigits, money, slugify } = await import("../../src/utils/format.js");
 const { sniffImage } = await import("../../src/middleware/upload.js");
 const { isSafeImageUrl } = await import("../../src/validators/index.js");
-const { findEnvProblems, env } = await import("../../src/config/env.js");
+const { cleanSetting, findEnvProblems, env } = await import("../../src/config/env.js");
 
 const settings = { shippingFee: 600, freeShippingThreshold: 7500, taxRateBps: 825 };
 const coupon = (over = {}) => ({ isActive: true, type: "percent", value: 10, minSubtotal: 0, maxDiscount: null, usageLimit: null, perCustomerLimit: null, usedCount: 0, ...over });
@@ -119,6 +119,14 @@ test("uploads are judged by content, and image addresses by scheme", () => {
   for (const bad of ["javascript:alert(1)", "http://x.com/a.png", "/media/../.env", "data:image/svg+xml,x", 5]) assert.equal(isSafeImageUrl(bad), false, String(bad));
   assert.equal(isSafeImageUrl("https://res.cloudinary.com/a.png"), true);
   assert.equal(isSafeImageUrl("/media/products/mug.svg"), true);
+});
+
+test("settings lose stray quote marks from a pasted .env line", () => {
+  assert.equal(cleanSetting('mongodb://u:p@h/db?authSource=admin"'), "mongodb://u:p@h/db?authSource=admin");
+  assert.equal(cleanSetting('"abcd efgh ijkl mnop"'), "abcd efgh ijkl mnop");
+  assert.equal(cleanSetting(" 'Ledge <shop@example.com>' "), "Ledge <shop@example.com>");
+  assert.equal(cleanSetting("plain"), "plain");
+  assert.equal(cleanSetting(undefined), undefined);
 });
 
 test("production refuses weak or insecure configuration", () => {

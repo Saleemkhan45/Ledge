@@ -53,8 +53,7 @@ function uriFingerprint(uri) {
 
 /** Says what kind of problem it is, never the address or password. */
 function explainDbProblem(error) {
-  const uri = process.env.MONGO_URI || "";
-  if (/^\s|\s$/.test(uri) || /^["']/.test(uri)) return "MONGO_URI in Vercel starts or ends with a space or a quote mark; remove it.";
+  const uri = env.mongoUri; // stray quote marks and spaces are already removed (config/env.js)
   if (error.name === "MongoParseError" || /scheme|Invalid connection string|URI/i.test(error.message)) return "MONGO_URI in Vercel isn't a valid connection string; paste it again from server/.env.";
   if (/auth|password|credential/i.test(error.message) || error.code === 18 || error.code === 8000) {
     return `Atlas refused the user name or password in MONGO_URI (${error.name}${error.code ? ` ${error.code}` : ""}). Check code: ${uriFingerprint(uri)}.`;
