@@ -38,18 +38,30 @@ const refuse = (res, message) => {
   res.end(JSON.stringify({ success: false, message }));
 };
 
+/** Says what kind of problem it is, never the address or password. */
+function explainDbProblem(error) {
+  const uri = process.env.MONGO_URI || "";
+  if (/^\s|\s$/.test(uri) || /^["']/.test(uri)) return "MONGO_URI in Vercel starts or ends with a space or a quote mark; remove it.";
+  if (error.name === "MongoParseError" || /scheme|Invalid connection string|URI/i.test(error.message)) return "MONGO_URI in Vercel isn't a valid connection string; paste it again from server/.env.";
+  if (/auth|password|credential/i.test(error.message) || error.code === 18 || error.code === 8000) return "Atlas refused the user name or password in MONGO_URI.";
+  if (error.name === "MongoServerSelectionError" || /timed out|ECONNREFUSED|ENOTFOUND|whitelist|IP/i.test(error.message)) {
+    return "Atlas didn't let this server in. In Atlas, open Network Access and allow access from anywhere (0.0.0.0/0).";
+  }
+  return "Try again in a minute.";
+}
+
 let ready;
 let lastChores = 0;
 
 export default async function handler(req, res) {
   if (problems.length) return refuse(res, `The store isn't set up yet. ${setupHint}`);
   try {
-    await (ready ??= connectDb(env.mongoUri));
+    await (ready ??= connectDb(env.mongoUri, 2)); // two tries of 10 seconds fit in the function's 30
   } catch (error) {
     ready = undefined; // the next visitor tries again
     // The message only: a connection error object can contain the database address.
     console.error("Database connection failed:", error.message);
-    return refuse(res, "The store can't reach its database right now. Try again in a minute.");
+    return refuse(res, `The store can't reach its database right now. ${explainDbProblem(error)}`);
   }
 
   // The long-running server does these every five minutes; here they ride along with visitors.
